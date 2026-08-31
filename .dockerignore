@@ -1,0 +1,16 @@
+__pycache__
+*.pyc
+*.pyo
+*.pyd
+.Python
+env/
+venv/
+.venv/
+.git
+.gitignore
+uploads/*
+!uploads/.gitkeep
+captures/*
+!captures/.gitkeep
+*.log
+google_lens.log

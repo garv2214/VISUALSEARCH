@@ -1,115 +1,262 @@
 {% extends "base.html" %}
 {% block content %}
 
-<section class="hero-section">
-  <div class="hero-content">
-    <div class="hero-text">
-      <h1>Visual Search OCR</h1>
-      <p>A powerful command-line tool that extracts text from images using advanced OCR and visual search capabilities.</p>
-      <div class="hero-buttons">
-        <a href="#installation" class="btn get-started">Get Started</a>
-        <a href="https://github.com/garv2214/VISUALSEARCH" target="_blank" class="btn view-on-github">View on GitHub</a>
+<div class="terminal-dashboard-container">
+  
+  <!-- LEFT COLUMN: TERMINAL COMMANDS (as in wireframe) -->
+  <section class="panel-left-commands">
+    <div class="panel-header">
+      <div class="header-led red"></div>
+      <div class="header-led yellow"></div>
+      <div class="header-led green"></div>
+      <h2 class="panel-title">TERMINAL COMMANDS</h2>
+      <span class="panel-badge">SYS: ONLINE</span>
+    </div>
+
+    <div class="commands-list" id="commandsList">
+      
+      <!-- Command 1: Upload Image -->
+      <button class="command-card active" data-command="upload" id="cmdUpload" tabindex="1">
+        <div class="command-key-badge">[1]</div>
+        <div class="command-text-wrap">
+          <span class="command-primary-text">PRESS ENTER TO OPEN BROWSER AND UPLOAD IMAGE</span>
+          <span class="command-desc">Local file picker, drag & drop, JPG/PNG/WEBP</span>
+        </div>
+        <span class="command-arrow">▶</span>
+      </button>
+
+      <!-- Command 2: Live Camera Feed -->
+      <button class="command-card" data-command="camera" id="cmdCamera" tabindex="2">
+        <div class="command-key-badge">[2]</div>
+        <div class="command-text-wrap">
+          <span class="command-primary-text">PRESS ENTER TO OPEN LIVE CAMERA FEED TO CLICK THE LIVE IMAGE</span>
+          <span class="command-desc">Webcam stream, real-time snapshot capture</span>
+        </div>
+        <span class="command-arrow">▶</span>
+      </button>
+
+      <!-- Command 3: OCR Extraction -->
+      <button class="command-card" data-command="ocr" id="cmdOcr" tabindex="3">
+        <div class="command-key-badge">[3]</div>
+        <div class="command-text-wrap">
+          <span class="command-primary-text">EXECUTE OCR TEXT EXTRACTION</span>
+          <span class="command-desc">Extract all characters, words & confidence via Tesseract</span>
+        </div>
+        <span class="command-arrow">▶</span>
+      </button>
+
+      <!-- Command 4: Visual Intelligence & Colors -->
+      <button class="command-card" data-command="analyze" id="cmdAnalyze" tabindex="4">
+        <div class="command-key-badge">[4]</div>
+        <div class="command-text-wrap">
+          <span class="command-primary-text">DETECT OBJECTS & VISUAL INTELLIGENCE</span>
+          <span class="command-desc">Dominant color palette, blur variance, shape detection</span>
+        </div>
+        <span class="command-arrow">▶</span>
+      </button>
+
+      <!-- Command 5: Google Lens Search -->
+      <button class="command-card" data-command="lens" id="cmdLens" tabindex="5">
+        <div class="command-key-badge">[5]</div>
+        <div class="command-text-wrap">
+          <span class="command-primary-text">LAUNCH VISUAL SEARCH (GOOGLE LENS)</span>
+          <span class="command-desc">Reverse image search & visual knowledge graph</span>
+        </div>
+        <span class="command-arrow">▶</span>
+      </button>
+
+    </div>
+
+    <!-- Hidden file input for command 1 -->
+    <input type="file" id="fileInput" accept="image/*" class="hidden-file-input">
+
+    <!-- Terminal Quick Navigation Guide -->
+    <div class="command-footer-hud">
+      <div class="hud-status-line">
+        <span class="hud-prompt">input:~$</span>
+        <span class="hud-active-text" id="hudActiveCmdText">upload</span>
+        <span class="hud-cursor">_</span>
+      </div>
+      <div class="hud-shortcuts">
+        <span><kbd>↑</kbd><kbd>↓</kbd> Select</span>
+        <span><kbd>↵ Enter</kbd> Execute</span>
+        <span><kbd>1-5</kbd> Quick Jump</span>
       </div>
     </div>
-    <div class="hero-code-block">
-      <div class="code-header">
-        <span class="dot red"></span>
-        <span class="dot yellow"></span>
-        <span class="dot green"></span>
-        <span class="file-name">VisualSearch.py</span>
+  </section>
+
+  <!-- RIGHT COLUMN: LOGIN / SIGNUP & INTERACTIVE OUTPUT (as in wireframe) -->
+  <section class="panel-right-display">
+    
+    <!-- Top Bar: LOGIN/SIGNUP button / Operator Session -->
+    <div class="panel-header header-with-auth">
+      <div class="header-auth-group">
+        <button id="headerAuthBtn" class="auth-pill-btn">
+          <span class="auth-icon">⚡</span>
+          <span id="authBtnText">LOGIN / SIGNUP</span>
+        </button>
+        <div class="operator-badge hidden" id="operatorBadge">
+          <span class="op-status">●</span>
+          <span id="operatorName">OPERATOR: GUEST</span>
+        </div>
       </div>
-      <pre><code>
-# Capture and search an image
-python VisualSearch.py
+      <div class="display-status-tags">
+        <span class="tag-sys" id="engineStatusTag">ENGINE: READY</span>
+      </div>
+    </div>
 
-# Perform OCR and search
-python VisualSearch.py --ocr
+    <!-- Interactive Viewport & Live Stream Area -->
+    <div class="interactive-viewport" id="interactiveViewport">
 
-# Analyze an image
-python VisualSearch.py --analyze</code></pre>
-    </div>
-  </div>
-</section>
+      <!-- View State 1: Dropzone / File Upload -->
+      <div class="viewport-card" id="dropzoneView">
+        <div class="dropzone-inner" id="dropzoneArea">
+          <div class="dropzone-icon">📁</div>
+          <h3 class="dropzone-title">DRAG & DROP IMAGE OR CLICK TO SELECT</h3>
+          <p class="dropzone-hint">Supports PNG, JPG, JPEG, WEBP | Max 15MB</p>
+          <button class="term-btn term-btn-primary" id="triggerBrowseBtn">
+            <span>[SELECT FILE FROM COMPUTER]</span>
+          </button>
+        </div>
+      </div>
 
-<section class="content-section" id="features">
-  <h2>Key Features</h2>
-  <div class="card-grid">
-    <div class="card">
-      <div class="icon"><img src="{{ url_for('static', filename='icon-camera.png') }}" alt="Camera Icon"></div>
-      <h3>Live Camera Capture</h3>
-      <p>Capture and process images directly from your webcam with a simple command-line interface.</p>
-    </div>
-    <div class="card">
-      <div class="icon"><img src="{{ url_for('static', filename='icon-ocr.png') }}" alt="OCR Icon"></div>
-      <h3>Advanced OCR</h3>
-      <p>Extract accurate text from images using the powerful Tesseract OCR engine with preprocessing for better results.</p>
-    </div>
-    <div class="card">
-      <div class="icon"><img src="{{ url_for('static', filename='icon-search.png') }}" alt="Search Icon"></div>
-      <h3>Visual Search</h3>
-      <p>Automate Google Lens searches directly from the terminal for visual queries and object identification.</p>
-    </div>
-    <div class="card">
-      <div class="icon"><img src="{{ url_for('static', filename='icon-analytics.png') }}" alt="Analytics Icon"></div>
-      <h3>Image Analysis</h3>
-      <p>Analyze image quality, blur, brightness, dominant colors, and edge density for optimal results.</p>
-    </div>
-    <div class="card">
-      <div class="icon"><img src="{{ url_for('static', filename='icon-cli.png') }}" alt="CLI Icon"></div>
-      <h3>Command-Line Interface</h3>
-      <p>A simple and intuitive command-line interface for quick and efficient visual searches.</p>
-    </div>
-    <div class="card">
-      <div class="icon"><img src="{{ url_for('static', filename='icon-debug.png') }}" alt="Debug Icon"></div>
-      <h3>Debug Information</h3>
-      <p>Access detailed debugging information about your system and dependencies to troubleshoot issues.</p>
-    </div>
-  </div>
-</section>
+      <!-- View State 2: Live Camera Viewport -->
+      <div class="viewport-card hidden" id="cameraView">
+        <div class="camera-stream-wrapper">
+          <video id="webcamVideo" autoplay playsinline muted></video>
+          <canvas id="captureCanvas" class="hidden"></canvas>
+          <div class="camera-reticle">
+            <div class="reticle-corner top-left"></div>
+            <div class="reticle-corner top-right"></div>
+            <div class="reticle-corner bottom-left"></div>
+            <div class="reticle-corner bottom-right"></div>
+            <div class="reticle-center"></div>
+            <span class="reticle-hud">LIVE 1080P VISION FEED</span>
+          </div>
+        </div>
+        <div class="camera-action-bar">
+          <button id="snapPhotoBtn" class="term-btn term-btn-accent">
+            <span class="btn-glow"></span>
+            <span>📸 [SPACE / CLICK] CAPTURE & ANALYZE</span>
+          </button>
+          <button id="closeCameraBtn" class="term-btn term-btn-outline">
+            <span>❌ CLOSE CAMERA</span>
+          </button>
+        </div>
+      </div>
 
-<section class="content-section installation-section" id="installation">
-  <h2>Installation</h2>
-  <div class="installation-steps">
-    <div class="step">
-      <span class="step-number">1</span>
-      <h3>Clone the Repository</h3>
-      <pre><code>git clone https://github.com/garv2214/VISUALSEARCH.git
-cd VISUALSEARCH</code></pre>
-    </div>
-    <div class="step">
-      <span class="step-number">2</span>
-      <h3>Requirements</h3>
-      <pre><code>pip install -r requirements.txt</code></pre>
-      <p>Requires Python 3.6+</p>
-    </div>
-    <div class="step">
-      <span class="step-number">3</span>
-      <h3>Run the Application</h3>
-      <pre><code>python VisualSearch.py</code></pre>
-    </div>
-  </div>
-</section>
+      <!-- View State 3: Analysis Results HUD -->
+      <div class="viewport-card hidden" id="resultsView">
+        
+        <!-- Results Sub-Tabs -->
+        <div class="results-tab-bar">
+          <button class="res-tab active" data-tab="tabOcr">📄 OCR TEXT</button>
+          <button class="res-tab" data-tab="tabVisual">🎨 COLORS & QUALITY</button>
+          <button class="res-tab" data-tab="tabObjects">🎯 OBJECTS & BOUNDS</button>
+          <button class="res-tab" data-tab="tabLens">🌐 VISUAL SEARCH</button>
+          <button class="res-tab-action" id="newSearchBtn">🔄 NEW SEARCH</button>
+        </div>
 
-<section class="content-section" id="contributing">
-  <h2>Contributing</h2>
-  <div class="card-grid">
-    <div class="card">
-      <h3>Report Issues</h3>
-      <p>Found a bug or have a feature request? Open an issue on GitHub.</p>
+        <div class="results-tab-content">
+          
+          <!-- TAB 1: OCR TEXT -->
+          <div class="tab-pane active" id="tabOcr">
+            <div class="ocr-pane-header">
+              <div class="ocr-meta">
+                <span class="badge" id="ocrWordCount">0 Words</span>
+                <span class="badge badge-success" id="ocrConfidence">Confidence: 0%</span>
+              </div>
+              <button class="term-btn-sm" id="copyOcrBtn">📋 COPY TEXT</button>
+            </div>
+            <div class="ocr-text-box" id="ocrTextDisplay">
+              Waiting for OCR extraction...
+            </div>
+          </div>
+
+          <!-- TAB 2: VISUAL QUALITY & COLORS -->
+          <div class="tab-pane" id="tabVisual">
+            <div class="metrics-grid">
+              <div class="metric-card">
+                <span class="metric-label">SHARPNESS / BLUR</span>
+                <span class="metric-val" id="sharpnessVal">--</span>
+                <span class="metric-sub" id="blurStatus">--</span>
+              </div>
+              <div class="metric-card">
+                <span class="metric-label">BRIGHTNESS</span>
+                <span class="metric-val" id="brightnessVal">--</span>
+                <span class="metric-sub" id="brightnessStatus">--</span>
+              </div>
+              <div class="metric-card">
+                <span class="metric-label">CONTRAST</span>
+                <span class="metric-val" id="contrastVal">--</span>
+                <span class="metric-sub">STD VARIANCE</span>
+              </div>
+              <div class="metric-card">
+                <span class="metric-label">QUALITY SCORE</span>
+                <span class="metric-val-highlight" id="qualityScoreVal">--</span>
+                <span class="metric-sub">COMPOSITE INDEX</span>
+              </div>
+            </div>
+
+            <div class="palette-section">
+              <h4 class="palette-title">DOMINANT COLOR PALETTE (K-MEANS CLUSTERING)</h4>
+              <div class="palette-swatches-grid" id="paletteSwatches">
+                <!-- Dynamic Swatches -->
+              </div>
+            </div>
+          </div>
+
+          <!-- TAB 3: OBJECT DETECTION & BOUNDING BOXES -->
+          <div class="tab-pane" id="tabObjects">
+            <div class="objects-container">
+              <div class="annotated-image-wrap">
+                <img id="annotatedImagePreview" src="" alt="Annotated Vision Detection">
+              </div>
+              <div class="objects-meta-list" id="objectsList">
+                <!-- Dynamic Object Items -->
+              </div>
+            </div>
+          </div>
+
+          <!-- TAB 4: GOOGLE LENS / REVERSE SEARCH -->
+          <div class="tab-pane" id="tabLens">
+            <div class="lens-search-card">
+              <div class="lens-icon">🌐</div>
+              <h3>DIRECT REVERSE VISUAL LOOKUP</h3>
+              <p>Search using Google Lens or Web Image Query matching detected subjects and text.</p>
+              <div class="lens-buttons-group">
+                <a id="googleLensLink" href="https://lens.google.com/" target="_blank" class="term-btn term-btn-primary">
+                  🔍 OPEN GOOGLE LENS
+                </a>
+                <a id="googleSearchLink" href="https://www.google.com/" target="_blank" class="term-btn term-btn-outline">
+                  🔎 SEARCH OCR KEYWORDS ON GOOGLE
+                </a>
+                <a id="bingVisualLink" href="https://www.bing.com/visualsearch" target="_blank" class="term-btn term-btn-outline">
+                  🌐 BING VISUAL SEARCH
+                </a>
+              </div>
+            </div>
+          </div>
+
+        </div>
+      </div>
+
     </div>
-    <div class="card">
-      <h3>Submit Pull Requests</h3>
-      <p>Have a fix or improvement? Submit a pull request with clear descriptions.</p>
+
+    <!-- REAL-TIME TERMINAL HUD / LOG CONSOLE -->
+    <div class="terminal-log-console">
+      <div class="log-console-header">
+        <span class="terminal-prompt">>_</span>
+        <span class="console-title">LIVE ENGINE LOGS & OUTPUT STREAM</span>
+        <button class="clear-logs-btn" id="clearLogsBtn">CLEAR</button>
+      </div>
+      <div class="log-entries-scroll" id="logConsole">
+        <div class="log-line"><span class="log-time">[SYSTEM]</span> <span class="log-info">Visual Search Engine v2.0 Initialized. Ready for operator commands.</span></div>
+      </div>
     </div>
-    <div class="card">
-      <h3>Improve Documentation</h3>
-      <p>Help improve the README, add examples, or clarify usage instructions.</p>
-    </div>
-    <div class="card">
-      <h3>Add Features</h3>
-      <p>Implement new features or contribute to the existing code base.</p>
-    </div>
-  </div>
-</section>
+
+  </section>
+
+</div>
 
 {% endblock %}

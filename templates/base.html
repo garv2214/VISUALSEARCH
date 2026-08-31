@@ -7,6 +7,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:ital,wght@0,300;0,400;0,600;0,700;0,800;1,400&family=Outfit:wght@400;600;700;800&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="icon" type="image/png" href="{{ url_for('static', filename='favicon.png') }}">
   <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
 </head>
 <body class="terminal-body">
@@ -19,8 +20,7 @@
       <!-- Far Left: Circular Logo -->
       <div class="nav-brand-group">
         <a href="/" class="circle-logo" title="Visual Search Engine">
-          <span class="logo-icon">👁️</span>
-          <span class="logo-badge-text">LOGO</span>
+          <img src="{{ url_for('static', filename='logo.png') }}" alt="Visual Search Logo" class="brand-logo-img">
         </a>
         <div class="tag-badge tag-python">
           <span class="pulse-dot"></span>

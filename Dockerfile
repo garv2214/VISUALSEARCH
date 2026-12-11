@@ -6,6 +6,7 @@ ENV PYTHONUNBUFFERED=1 \
 
 # Install system dependencies including Tesseract OCR and libGL for OpenCV
 RUN apt-get update && apt-get install -y --no-install-recommends \
+    curl \
     tesseract-ocr \
     tesseract-ocr-eng \
     libgl1 \
@@ -26,4 +27,4 @@ RUN mkdir -p uploads captures
 
 EXPOSE 5000
 
-CMD ["gunicorn", "app:app", "--bind", "0.0.0.0:5000", "--workers", "2", "--threads", "4", "--timeout", "120"]
+CMD ["gunicorn", "app:app", "--bind", "0.0.0.0:5000", "--workers", "1", "--threads", "4", "--timeout", "120"]

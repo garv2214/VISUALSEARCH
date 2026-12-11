@@ -1,82 +1,106 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-theme="light" data-layout="studio">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>{{ title or 'VISUAL SEARCH - Terminal Command Center' }}</title>
+  <title>{{ title or 'VisualSearch — Vector Similarity Engine' }}</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:ital,wght@0,300;0,400;0,600;0,700;0,800;1,400&family=Outfit:wght@400;600;700;800&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@500;600;700&display=swap" rel="stylesheet">
   <link rel="icon" type="image/png" href="{{ url_for('static', filename='favicon.png') }}">
   <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
 </head>
-<body class="terminal-body">
-  <div class="terminal-scanlines"></div>
+<body>
+  <!-- Minimalist Top Navigation Bar -->
+  <header class="topbar">
+    <div class="topbar-inner">
+      <!-- Brand: VisualSearch -->
+      <a href="/" class="brand" data-click-sound="soft">
+        <span class="brand-mark" aria-hidden="true">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M4 8V5a1 1 0 0 1 1-1h3"/>
+            <path d="M16 4h3a1 1 0 0 1 1 1v3"/>
+            <path d="M20 16v3a1 1 0 0 1-1 1h-3"/>
+            <path d="M8 20H5a1 1 0 0 1-1-1v-3"/>
+            <circle cx="12" cy="12" r="2.2" fill="currentColor" stroke="none"/>
+            <circle cx="12" cy="7.5" r="0.9" fill="currentColor" stroke="none" opacity="0.55"/>
+            <circle cx="12" cy="16.5" r="0.9" fill="currentColor" stroke="none" opacity="0.55"/>
+            <circle cx="7.5" cy="12" r="0.9" fill="currentColor" stroke="none" opacity="0.55"/>
+            <circle cx="16.5" cy="12" r="0.9" fill="currentColor" stroke="none" opacity="0.55"/>
+          </svg>
+        </span>
+        <span class="brand-name">VisualSearch</span>
+        <span class="brand-badge" id="engineBadge">ENGINE</span>
+      </a>
 
-  <!-- Top Header mirroring the Wireframe -->
-  <header class="top-nav-bar">
-    <div class="header-inner">
-      
-      <!-- Far Left: Circular Logo -->
-      <div class="nav-brand-group">
-        <a href="/" class="circle-logo" title="Visual Search Engine">
-          <img src="{{ url_for('static', filename='logo.png') }}" alt="Visual Search Logo" class="brand-logo-img">
-        </a>
-        <div class="tag-badge tag-python">
-          <span class="pulse-dot"></span>
-          <span>PYTHON</span>
+      <!-- Center: 3 Aesthetic Layout Mode Switcher -->
+      <nav class="layout-switcher" aria-label="Workspace Layout Mode">
+        <button type="button" class="layout-tab is-active" data-layout-target="studio" data-click-sound="tap">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <rect x="3" y="3" width="7" height="7" rx="1.5"/>
+            <rect x="14" y="3" width="7" height="7" rx="1.5"/>
+            <rect x="3" y="14" width="7" height="7" rx="1.5"/>
+            <rect x="14" y="14" width="7" height="7" rx="1.5"/>
+          </svg>
+          <span>1. Clean Studio</span>
+        </button>
+        <button type="button" class="layout-tab" data-layout-target="matrix" data-click-sound="tap">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <rect x="4" y="4" width="16" height="16" rx="1"/>
+            <path d="M9 4v16M15 4v16M4 9h16M4 15h16"/>
+          </svg>
+          <span>2. Neural Matrix</span>
+        </button>
+        <button type="button" class="layout-tab" data-layout-target="editorial" data-click-sound="tap">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <circle cx="12" cy="12" r="9"/>
+            <polygon points="10,8 16,12 10,16" fill="currentColor" stroke="none"/>
+          </svg>
+          <span>3. Editorial Studio</span>
+        </button>
+      </nav>
+
+      <!-- Right: Telemetry + Sound Toggle + Built-in Dark Mode Toggle -->
+      <div class="topbar-actions">
+        <div class="telemetry-pill" id="telemetryPill" title="Live ResNet-50 Query Latency & Indexed Vectors">
+          <span class="telemetry-dot"></span>
+          <span id="telemetryText">-- ms · -- vectors</span>
         </div>
-      </div>
 
-      <!-- Center Title -->
-      <div class="center-title-container">
-        <h1 class="main-title">VISUAL SEARCH</h1>
-        <div class="sub-title-hud">INTELLIGENT OCR & COMPUTER VISION TERMINAL</div>
-      </div>
+        <button type="button" class="icon-toggle" id="soundToggleBtn" title="Toggle click sound effects" aria-label="Toggle click sound" aria-pressed="true" data-click-sound="toggle">
+          <svg class="icon-sound-on" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/>
+            <path d="M15.54 8.46a5 5 0 0 1 0 7.07"/>
+            <path d="M19.07 4.93a10 10 0 0 1 0 14.14"/>
+          </svg>
+          <svg class="icon-sound-off" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/>
+            <line x1="23" y1="9" x2="17" y2="15"/>
+            <line x1="17" y1="9" x2="23" y2="15"/>
+          </svg>
+        </button>
 
-      <!-- Far Right: Tag and Profile (PFP) -->
-      <div class="nav-user-group">
-        <div class="tag-badge tag-cv">
-          <span class="pulse-dot-cyan"></span>
-          <span>COMPUTER VISION</span>
-        </div>
-        <button id="pfpBtn" class="circle-pfp" title="User Profile / Authentication">
-          <span class="pfp-avatar" id="pfpAvatar">OP</span>
-          <span class="pfp-label">PFP</span>
+        <button type="button" class="theme-toggle" id="themeToggleBtn" title="Switch Light / Dark Mode" aria-label="Toggle Dark Mode" aria-pressed="false" data-click-sound="toggle">
+          <span class="theme-icon-wrap">
+            <svg class="icon-sun" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="12" cy="12" r="4"/>
+              <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/>
+            </svg>
+            <svg class="icon-moon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>
+            </svg>
+          </span>
+          <span class="theme-label" id="themeLabel">Dark</span>
         </button>
       </div>
-
     </div>
   </header>
 
-  <!-- Main Container Frame -->
-  <main class="main-frame-wrapper">
+  <main class="workspace-shell">
     {% block content %}{% endblock %}
   </main>
 
-  <!-- Login / Signup Modal -->
-  <div id="authModal" class="modal-backdrop hidden">
-    <div class="modal-card">
-      <div class="modal-header">
-        <div class="modal-title-wrap">
-          <span class="terminal-prompt">$</span>
-          <h3>AUTHENTICATION PROTOCOL</h3>
-        </div>
-        <button id="closeAuthModal" class="modal-close-btn">&times;</button>
-      </div>
-      <div class="modal-body">
-        <p class="modal-desc">Enter operator handle to access terminal session logs and cloud history.</p>
-        <div class="input-group">
-          <label for="authUsername">OPERATOR HANDLE / USERNAME</label>
-          <input type="text" id="authUsername" placeholder="e.g. cyber_operator" autofocus autocomplete="off">
-        </div>
-        <div class="modal-actions">
-          <button id="authLoginBtn" class="term-btn term-btn-primary">AUTHENTICATE / LOGIN</button>
-          <button id="authSignupBtn" class="term-btn term-btn-outline">CREATE PROFILE</button>
-        </div>
-      </div>
-    </div>
-  </div>
+  <div class="toast-host" id="toastHost" aria-live="polite"></div>
 
   <script src="{{ url_for('static', filename='app.js') }}"></script>
 </body>

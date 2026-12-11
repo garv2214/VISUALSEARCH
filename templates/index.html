@@ -1,262 +1,191 @@
 {% extends "base.html" %}
+
 {% block content %}
+<!-- Hero Header & Sample Probes Row -->
+<section class="workspace-header">
+  <div class="hero-copy">
+    <p class="hero-eyebrow" id="heroEyebrow">CLEAN STUDIO EDITION // RESNET-50 VECTOR WORKSPACE</p>
+    <h1 class="hero-title" id="heroTitle">Search by Visual Embeddings</h1>
+  </div>
 
-<div class="terminal-dashboard-container">
-  
-  <!-- LEFT COLUMN: TERMINAL COMMANDS (as in wireframe) -->
-  <section class="panel-left-commands">
-    <div class="panel-header">
-      <div class="header-led red"></div>
-      <div class="header-led yellow"></div>
-      <div class="header-led green"></div>
-      <h2 class="panel-title">TERMINAL COMMANDS</h2>
-      <span class="panel-badge">SYS: ONLINE</span>
+  <div class="sample-probes-wrap">
+    <span class="probes-label">SAMPLE PROBES:</span>
+    <div class="sample-probes" id="sampleProbes" role="list">
+      <!-- Populated dynamically from /api/catalog -->
     </div>
+  </div>
+</section>
 
-    <div class="commands-list" id="commandsList">
-      
-      <!-- Command 1: Upload Image -->
-      <button class="command-card active" data-command="upload" id="cmdUpload" tabindex="1">
-        <div class="command-key-badge">[1]</div>
-        <div class="command-text-wrap">
-          <span class="command-primary-text">PRESS ENTER TO OPEN BROWSER AND UPLOAD IMAGE</span>
-          <span class="command-desc">Local file picker, drag & drop, JPG/PNG/WEBP</span>
+<!-- Main Split-Pane Visual Search Workspace -->
+<section class="workspace-grid">
+  <!-- LEFT PANE: Active Query Region & Interactive ROI Cropper -->
+  <aside class="query-panel">
+    <div class="panel-card">
+      <div class="panel-head">
+        <div class="panel-head-left">
+          <span class="roi-indicator" aria-hidden="true"></span>
+          <span class="panel-head-label" id="roiHeaderLabel">ACTIVE QUERY REGION</span>
         </div>
-        <span class="command-arrow">▶</span>
-      </button>
-
-      <!-- Command 2: Live Camera Feed -->
-      <button class="command-card" data-command="camera" id="cmdCamera" tabindex="2">
-        <div class="command-key-badge">[2]</div>
-        <div class="command-text-wrap">
-          <span class="command-primary-text">PRESS ENTER TO OPEN LIVE CAMERA FEED TO CLICK THE LIVE IMAGE</span>
-          <span class="command-desc">Webcam stream, real-time snapshot capture</span>
-        </div>
-        <span class="command-arrow">▶</span>
-      </button>
-
-      <!-- Command 3: OCR Extraction -->
-      <button class="command-card" data-command="ocr" id="cmdOcr" tabindex="3">
-        <div class="command-key-badge">[3]</div>
-        <div class="command-text-wrap">
-          <span class="command-primary-text">EXECUTE OCR TEXT EXTRACTION</span>
-          <span class="command-desc">Extract all characters, words & confidence via Tesseract</span>
-        </div>
-        <span class="command-arrow">▶</span>
-      </button>
-
-      <!-- Command 4: Visual Intelligence & Colors -->
-      <button class="command-card" data-command="analyze" id="cmdAnalyze" tabindex="4">
-        <div class="command-key-badge">[4]</div>
-        <div class="command-text-wrap">
-          <span class="command-primary-text">DETECT OBJECTS & VISUAL INTELLIGENCE</span>
-          <span class="command-desc">Dominant color palette, blur variance, shape detection</span>
-        </div>
-        <span class="command-arrow">▶</span>
-      </button>
-
-      <!-- Command 5: Google Lens Search -->
-      <button class="command-card" data-command="lens" id="cmdLens" tabindex="5">
-        <div class="command-key-badge">[5]</div>
-        <div class="command-text-wrap">
-          <span class="command-primary-text">LAUNCH VISUAL SEARCH (GOOGLE LENS)</span>
-          <span class="command-desc">Reverse image search & visual knowledge graph</span>
-        </div>
-        <span class="command-arrow">▶</span>
-      </button>
-
-    </div>
-
-    <!-- Hidden file input for command 1 -->
-    <input type="file" id="fileInput" accept="image/*" class="hidden-file-input">
-
-    <!-- Terminal Quick Navigation Guide -->
-    <div class="command-footer-hud">
-      <div class="hud-status-line">
-        <span class="hud-prompt">input:~$</span>
-        <span class="hud-active-text" id="hudActiveCmdText">upload</span>
-        <span class="hud-cursor">_</span>
-      </div>
-      <div class="hud-shortcuts">
-        <span><kbd>↑</kbd><kbd>↓</kbd> Select</span>
-        <span><kbd>↵ Enter</kbd> Execute</span>
-        <span><kbd>1-5</kbd> Quick Jump</span>
-      </div>
-    </div>
-  </section>
-
-  <!-- RIGHT COLUMN: LOGIN / SIGNUP & INTERACTIVE OUTPUT (as in wireframe) -->
-  <section class="panel-right-display">
-    
-    <!-- Top Bar: LOGIN/SIGNUP button / Operator Session -->
-    <div class="panel-header header-with-auth">
-      <div class="header-auth-group">
-        <button id="headerAuthBtn" class="auth-pill-btn">
-          <span class="auth-icon">⚡</span>
-          <span id="authBtnText">LOGIN / SIGNUP</span>
+        <button type="button" class="text-action-btn" id="resetRoiBtn" data-click-sound="soft">
+          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M3 12a9 9 0 1 0 3-6.7L3 8"/>
+            <path d="M3 3v5h5"/>
+          </svg>
+          <span>Reset ROI</span>
         </button>
-        <div class="operator-badge hidden" id="operatorBadge">
-          <span class="op-status">●</span>
-          <span id="operatorName">OPERATOR: GUEST</span>
+      </div>
+
+      <!-- Interactive Image + ROI Bounding Box Stage -->
+      <div class="roi-stage" id="roiStage">
+        <img id="queryImage" class="query-img" src="" alt="Active visual search query">
+        <div class="roi-dimmer" id="roiDimmer" aria-hidden="true"></div>
+
+        <!-- Draggable & Resizable ROI Bounding Box -->
+        <div class="roi-box" id="roiBox" role="region" aria-label="Region of Interest Crop Box">
+          <div class="roi-badge" id="roiBadge">Object Crop · 72% × 56%</div>
+          <span class="roi-handle handle-nw" data-handle="nw"></span>
+          <span class="roi-handle handle-ne" data-handle="ne"></span>
+          <span class="roi-handle handle-sw" data-handle="sw"></span>
+          <span class="roi-handle handle-se" data-handle="se"></span>
+        </div>
+
+        <!-- Dropzone Overlay on Drag -->
+        <div class="drop-overlay" id="dropOverlay">
+          <div class="drop-overlay-inner">Drop image to run VisualSearch</div>
+        </div>
+
+        <!-- Loading Shimmer Overlay -->
+        <div class="stage-loader" id="stageLoader" hidden>
+          <span class="loader-spinner"></span>
+          <span>Encoding vectors…</span>
         </div>
       </div>
-      <div class="display-status-tags">
-        <span class="tag-sys" id="engineStatusTag">ENGINE: READY</span>
+
+      <!-- Active Probe Metadata & Re-Index CTA -->
+      <div class="query-meta-row">
+        <div class="query-meta-text">
+          <span class="query-brand" id="queryBrand">KINETIC LABS</span>
+          <h2 class="query-title" id="queryTitle">AeroRunner Knit V2</h2>
+        </div>
+        <button type="button" class="primary-cta" id="reindexCropBtn" data-click-sound="primary">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M4 8V5a1 1 0 0 1 1-1h3M16 4h3a1 1 0 0 1 1 1v3M20 16v3a1 1 0 0 1-1 1h-3M8 20H5a1 1 0 0 1-1-1v-3"/>
+            <circle cx="12" cy="12" r="2.2"/>
+          </svg>
+          <span>Re-Index Crop</span>
+        </button>
+      </div>
+
+      <!-- AI Semantic Predictions & Custom Upload Actions -->
+      <div class="ai-tags-row" id="aiTagsRow" hidden>
+        <div class="ai-tags-list" id="aiTagsList"></div>
+        <div class="ai-tags-actions">
+          <a id="webSearchLink" class="ai-action-link" href="https://www.google.com" target="_blank" rel="noopener" data-click-sound="soft">Web Search ↗</a>
+          <button type="button" class="ai-action-btn" id="addToCatalogBtn" hidden data-click-sound="primary">+ Save to Index</button>
+        </div>
+      </div>
+
+      <!-- Upload & Paste Image URL Controls -->
+      <div class="input-controls">
+        <input type="file" id="fileInput" accept="image/*" hidden>
+        <button type="button" class="upload-btn" id="uploadBtn" data-click-sound="soft">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+            <polyline points="17 8 12 3 7 8"/>
+            <line x1="12" y1="3" x2="12" y2="15"/>
+          </svg>
+          <span>Upload Image</span>
+        </button>
+
+        <form class="url-fetch-form" id="urlFetchForm">
+          <input type="url" id="imageUrlInput" class="url-input" placeholder="Paste Image URL..." autocomplete="off">
+          <button type="submit" class="fetch-btn" id="fetchUrlBtn" data-click-sound="soft">Fetch</button>
+        </form>
+      </div>
+
+      <!-- Collapsible CV & OCR Quality Inspector Drawer -->
+      <div class="inspector-drawer">
+        <button type="button" class="inspector-toggle" id="inspectorToggleBtn" aria-expanded="false" data-click-sound="soft">
+          <span class="inspector-toggle-left">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="12" cy="12" r="3"/>
+              <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.604.852.997 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>
+            </svg>
+            <span>CV &amp; OCR Diagnostics</span>
+          </span>
+          <span class="inspector-chevron" aria-hidden="true">▾</span>
+        </button>
+
+        <div class="inspector-body" id="inspectorBody" hidden>
+          <div class="inspector-actions">
+            <button type="button" class="mini-btn" id="runCvInspectBtn" data-click-sound="primary">Analyze Active ROI</button>
+            <span class="inspector-meta" id="inspectorStatus">Click to run OpenCV + Tesseract OCR</span>
+          </div>
+          <div class="inspector-metrics" id="inspectorMetrics" hidden>
+            <div class="metric-row">
+              <div class="metric-chip">
+                <span class="metric-k">SHARPNESS</span>
+                <span class="metric-v" id="cvSharpness">--</span>
+              </div>
+              <div class="metric-chip">
+                <span class="metric-k">BRIGHTNESS</span>
+                <span class="metric-v" id="cvBrightness">--</span>
+              </div>
+              <div class="metric-chip">
+                <span class="metric-k">QUALITY</span>
+                <span class="metric-v" id="cvQuality">--</span>
+              </div>
+            </div>
+            <div class="inspector-section">
+              <span class="inspector-sub">DOMINANT PALETTE</span>
+              <div class="palette-row" id="cvPalette"></div>
+            </div>
+            <div class="inspector-section">
+              <span class="inspector-sub">EXTRACTED OCR TEXT</span>
+              <div class="ocr-box" id="cvOcrText">No text detected.</div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </aside>
+
+  <!-- RIGHT PANE: Google Lens Shopping Bar, Source Filters & Live Results Grid -->
+  <section class="results-panel">
+    <!-- Detected Visual Query Bar & Direct Portal Launchers (Amazon / Flipkart / Google) -->
+    <div class="lens-bar">
+      <form class="lens-query-form" id="lensQueryForm">
+        <span class="lens-query-icon" aria-hidden="true">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="11" cy="11" r="7"/>
+            <path d="m21 21-4.3-4.3"/>
+          </svg>
+        </span>
+        <input type="text" id="lensQueryInput" class="lens-query-input" placeholder="Detected product query (editable)..." autocomplete="off">
+        <button type="submit" class="lens-search-btn" id="lensSearchBtn" data-click-sound="primary">Search</button>
+      </form>
+
+      <div class="portal-launchers">
+        <a id="portalAmazon" class="portal-btn portal-amazon" href="https://www.amazon.in" target="_blank" rel="noopener" data-click-sound="tap">Amazon ↗</a>
+        <a id="portalFlipkart" class="portal-btn portal-flipkart" href="https://www.flipkart.com" target="_blank" rel="noopener" data-click-sound="tap">Flipkart ↗</a>
+        <a id="portalGoogleShop" class="portal-btn portal-google" href="https://www.google.com/search?tbm=shop" target="_blank" rel="noopener" data-click-sound="tap">Google Shopping ↗</a>
+        <a id="portalGoogleLens" class="portal-btn portal-lens" href="https://lens.google.com/" target="_blank" rel="noopener" data-click-sound="tap">Google Lens ↗</a>
       </div>
     </div>
 
-    <!-- Interactive Viewport & Live Stream Area -->
-    <div class="interactive-viewport" id="interactiveViewport">
-
-      <!-- View State 1: Dropzone / File Upload -->
-      <div class="viewport-card" id="dropzoneView">
-        <div class="dropzone-inner" id="dropzoneArea">
-          <div class="dropzone-icon">📁</div>
-          <h3 class="dropzone-title">DRAG & DROP IMAGE OR CLICK TO SELECT</h3>
-          <p class="dropzone-hint">Supports PNG, JPG, JPEG, WEBP | Max 15MB</p>
-          <button class="term-btn term-btn-primary" id="triggerBrowseBtn">
-            <span>[SELECT FILE FROM COMPUTER]</span>
-          </button>
-        </div>
+    <div class="results-toolbar">
+      <div class="category-pills" id="categoryPills" role="tablist" aria-label="Filter by marketplace source">
+        <!-- Populated dynamically: All Shopping | Amazon | Flipkart | Google | Vector Index -->
       </div>
 
-      <!-- View State 2: Live Camera Viewport -->
-      <div class="viewport-card hidden" id="cameraView">
-        <div class="camera-stream-wrapper">
-          <video id="webcamVideo" autoplay playsinline muted></video>
-          <canvas id="captureCanvas" class="hidden"></canvas>
-          <div class="camera-reticle">
-            <div class="reticle-corner top-left"></div>
-            <div class="reticle-corner top-right"></div>
-            <div class="reticle-corner bottom-left"></div>
-            <div class="reticle-corner bottom-right"></div>
-            <div class="reticle-center"></div>
-            <span class="reticle-hud">LIVE 1080P VISION FEED</span>
-          </div>
-        </div>
-        <div class="camera-action-bar">
-          <button id="snapPhotoBtn" class="term-btn term-btn-accent">
-            <span class="btn-glow"></span>
-            <span>📸 [SPACE / CLICK] CAPTURE & ANALYZE</span>
-          </button>
-          <button id="closeCameraBtn" class="term-btn term-btn-outline">
-            <span>❌ CLOSE CAMERA</span>
-          </button>
-        </div>
-      </div>
-
-      <!-- View State 3: Analysis Results HUD -->
-      <div class="viewport-card hidden" id="resultsView">
-        
-        <!-- Results Sub-Tabs -->
-        <div class="results-tab-bar">
-          <button class="res-tab active" data-tab="tabOcr">📄 OCR TEXT</button>
-          <button class="res-tab" data-tab="tabVisual">🎨 COLORS & QUALITY</button>
-          <button class="res-tab" data-tab="tabObjects">🎯 OBJECTS & BOUNDS</button>
-          <button class="res-tab" data-tab="tabLens">🌐 VISUAL SEARCH</button>
-          <button class="res-tab-action" id="newSearchBtn">🔄 NEW SEARCH</button>
-        </div>
-
-        <div class="results-tab-content">
-          
-          <!-- TAB 1: OCR TEXT -->
-          <div class="tab-pane active" id="tabOcr">
-            <div class="ocr-pane-header">
-              <div class="ocr-meta">
-                <span class="badge" id="ocrWordCount">0 Words</span>
-                <span class="badge badge-success" id="ocrConfidence">Confidence: 0%</span>
-              </div>
-              <button class="term-btn-sm" id="copyOcrBtn">📋 COPY TEXT</button>
-            </div>
-            <div class="ocr-text-box" id="ocrTextDisplay">
-              Waiting for OCR extraction...
-            </div>
-          </div>
-
-          <!-- TAB 2: VISUAL QUALITY & COLORS -->
-          <div class="tab-pane" id="tabVisual">
-            <div class="metrics-grid">
-              <div class="metric-card">
-                <span class="metric-label">SHARPNESS / BLUR</span>
-                <span class="metric-val" id="sharpnessVal">--</span>
-                <span class="metric-sub" id="blurStatus">--</span>
-              </div>
-              <div class="metric-card">
-                <span class="metric-label">BRIGHTNESS</span>
-                <span class="metric-val" id="brightnessVal">--</span>
-                <span class="metric-sub" id="brightnessStatus">--</span>
-              </div>
-              <div class="metric-card">
-                <span class="metric-label">CONTRAST</span>
-                <span class="metric-val" id="contrastVal">--</span>
-                <span class="metric-sub">STD VARIANCE</span>
-              </div>
-              <div class="metric-card">
-                <span class="metric-label">QUALITY SCORE</span>
-                <span class="metric-val-highlight" id="qualityScoreVal">--</span>
-                <span class="metric-sub">COMPOSITE INDEX</span>
-              </div>
-            </div>
-
-            <div class="palette-section">
-              <h4 class="palette-title">DOMINANT COLOR PALETTE (K-MEANS CLUSTERING)</h4>
-              <div class="palette-swatches-grid" id="paletteSwatches">
-                <!-- Dynamic Swatches -->
-              </div>
-            </div>
-          </div>
-
-          <!-- TAB 3: OBJECT DETECTION & BOUNDING BOXES -->
-          <div class="tab-pane" id="tabObjects">
-            <div class="objects-container">
-              <div class="annotated-image-wrap">
-                <img id="annotatedImagePreview" src="" alt="Annotated Vision Detection">
-              </div>
-              <div class="objects-meta-list" id="objectsList">
-                <!-- Dynamic Object Items -->
-              </div>
-            </div>
-          </div>
-
-          <!-- TAB 4: GOOGLE LENS / REVERSE SEARCH -->
-          <div class="tab-pane" id="tabLens">
-            <div class="lens-search-card">
-              <div class="lens-icon">🌐</div>
-              <h3>DIRECT REVERSE VISUAL LOOKUP</h3>
-              <p>Search using Google Lens or Web Image Query matching detected subjects and text.</p>
-              <div class="lens-buttons-group">
-                <a id="googleLensLink" href="https://lens.google.com/" target="_blank" class="term-btn term-btn-primary">
-                  🔍 OPEN GOOGLE LENS
-                </a>
-                <a id="googleSearchLink" href="https://www.google.com/" target="_blank" class="term-btn term-btn-outline">
-                  🔎 SEARCH OCR KEYWORDS ON GOOGLE
-                </a>
-                <a id="bingVisualLink" href="https://www.bing.com/visualsearch" target="_blank" class="term-btn term-btn-outline">
-                  🌐 BING VISUAL SEARCH
-                </a>
-              </div>
-            </div>
-          </div>
-
-        </div>
-      </div>
-
-    </div>
-
-    <!-- REAL-TIME TERMINAL HUD / LOG CONSOLE -->
-    <div class="terminal-log-console">
-      <div class="log-console-header">
-        <span class="terminal-prompt">>_</span>
-        <span class="console-title">LIVE ENGINE LOGS & OUTPUT STREAM</span>
-        <button class="clear-logs-btn" id="clearLogsBtn">CLEAR</button>
-      </div>
-      <div class="log-entries-scroll" id="logConsole">
-        <div class="log-line"><span class="log-time">[SYSTEM]</span> <span class="log-info">Visual Search Engine v2.0 Initialized. Ready for operator commands.</span></div>
+      <div class="sort-wrap">
+        <span class="results-count-label" id="resultsCountLabel">Live Lens Results</span>
       </div>
     </div>
 
+    <div class="results-grid" id="resultsGrid" aria-live="polite">
+      <!-- Populated dynamically from /api/lens_search -->
+    </div>
   </section>
-
-</div>
-
+</section>
 {% endblock %}

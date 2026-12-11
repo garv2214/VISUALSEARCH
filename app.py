@@ -1,10 +1,12 @@
 import os
 import re
 import io
+import json
 import time
 import base64
 import shutil
 import platform
+import subprocess
 import numpy as np
 from PIL import Image
 import pytesseract
@@ -12,8 +14,12 @@ import cv2
 from sklearn.cluster import KMeans
 from flask import Flask, render_template, request, jsonify, session
 
+from search_engine import VisualSearchEngine
+from shopping_search import build_smart_query, search_shopping_portals
+
 app = Flask(__name__)
-app.secret_key = "visual-search-terminal-secret-key-2026"
+app.secret_key = os.environ.get("FLASK_SECRET_KEY", "visualsearch-engine-secret-key-2026")
+app.config["MAX_CONTENT_LENGTH"] = 16 * 1024 * 1024  # 16MB upload limit
 
 UPLOAD_FOLDER = os.path.join(os.path.dirname(os.path.abspath(__file__)), "uploads")
 CAPTURES_FOLDER = os.path.join(os.path.dirname(os.path.abspath(__file__)), "captures")
@@ -37,6 +43,55 @@ if tesseract_bin:
 # Load Haar cascade for face detection
 face_cascade_path = cv2.data.haarcascades + "haarcascade_frontalface_default.xml"
 face_cascade = cv2.CascadeClassifier(face_cascade_path) if os.path.exists(face_cascade_path) else None
+
+# Initialize ResNet-50 Visual Embedding Search Engine
+search_engine = VisualSearchEngine()
+
+
+def _decode_base64_image(data_str: str) -> Image.Image:
+    if "," in data_str:
+        data_str = data_str.split(",", 1)[1]
+    raw = base64.b64decode(data_str)
+    return Image.open(io.BytesIO(raw)).convert("RGB")
+
+
+def _encode_pil_to_data_url(pil_image: Image.Image, quality: int = 88) -> str:
+    buf = io.BytesIO()
+    pil_image.convert("RGB").save(buf, format="JPEG", quality=quality)
+    b64 = base64.b64encode(buf.getvalue()).decode("utf-8")
+    return f"data:image/jpeg;base64,{b64}"
+
+
+def _fetch_remote_image(url: str) -> Image.Image:
+    """Safely fetches a remote http/https image URL using curl (respects macOS certs)."""
+    if not url or not re.match(r"^https?://", url.strip(), re.IGNORECASE):
+        raise ValueError("Please provide a valid http:// or https:// image URL.")
+
+    proc = subprocess.run(
+        [
+            "curl",
+            "-fsSL",
+            "--max-time",
+            "12",
+            "--max-filesize",
+            "12582912",
+            "-A",
+            "VisualSearch/2.0",
+            url.strip(),
+        ],
+        capture_output=True,
+        timeout=15,
+    )
+    if proc.returncode != 0 or not proc.stdout:
+        raise ValueError("Could not download image from the provided URL.")
+
+    try:
+        img = Image.open(io.BytesIO(proc.stdout)).convert("RGB")
+        # Normalize very large images to keep search crisp
+        img.thumbnail((1200, 1200), Image.LANCZOS)
+        return img
+    except Exception:
+        raise ValueError("The provided URL did not return a valid image.")
 
 
 def analyze_image_cv(cv_image, pil_image):
@@ -70,10 +125,10 @@ def analyze_image_cv(cv_image, pil_image):
             dominant_colors.append({
                 "hex": hex_code,
                 "rgb": [r, g, b],
-                "percentage": pct
+                "percentage": pct,
             })
         dominant_colors.sort(key=lambda x: x["percentage"], reverse=True)
-    except Exception as e:
+    except Exception:
         dominant_colors = [{"hex": "#333333", "rgb": [51, 51, 51], "percentage": 100.0}]
 
     # 4. OCR Extraction
@@ -104,28 +159,28 @@ def analyze_image_cv(cv_image, pil_image):
     detected_objects = []
     annotated_cv = cv_image.copy()
 
-    # Face detection
     if face_cascade is not None:
         try:
             faces = face_cascade.detectMultiScale(gray, scaleFactor=1.1, minNeighbors=5, minSize=(30, 30))
             for (x, y, w, h) in faces:
-                cv2.rectangle(annotated_cv, (x, y), (x + w, y + h), (0, 255, 128), 2)
-                cv2.putText(annotated_cv, "Person/Face", (x, max(20, y - 10)),
-                            cv2.FONT_HERSHEY_SIMPLEX, 0.6, (0, 255, 128), 2)
+                cv2.rectangle(annotated_cv, (x, y), (x + w, y + h), (0, 200, 120), 2)
+                cv2.putText(
+                    annotated_cv, "Person/Face", (x, max(20, y - 10)),
+                    cv2.FONT_HERSHEY_SIMPLEX, 0.6, (0, 200, 120), 2,
+                )
                 detected_objects.append({
                     "label": "Person / Face",
                     "confidence": 92.5,
-                    "bbox": [int(x), int(y), int(w), int(h)]
+                    "bbox": [int(x), int(y), int(w), int(h)],
                 })
         except Exception:
             pass
 
-    # Edge / Contour Shape analysis
     try:
         edged = cv2.Canny(gray, 50, 150)
         contours, _ = cv2.findContours(edged, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
         significant_contours = [c for c in contours if cv2.contourArea(c) > (width * height * 0.03)]
-        for i, c in enumerate(significant_contours[:5]):
+        for c in significant_contours[:5]:
             x, y, w, h = cv2.boundingRect(c)
             peri = cv2.arcLength(c, True)
             approx = cv2.approxPolyDP(c, 0.04 * peri, True)
@@ -137,34 +192,29 @@ def analyze_image_cv(cv_image, pil_image):
             elif len(approx) > 4:
                 shape_name = "Curved / Circular Object"
 
-            # Avoid duplicating face boxes
             if not any(abs(x - obj["bbox"][0]) < 20 and abs(y - obj["bbox"][1]) < 20 for obj in detected_objects):
-                cv2.rectangle(annotated_cv, (x, y), (x + w, y + h), (255, 165, 0), 2)
-                cv2.putText(annotated_cv, shape_name, (x, max(20, y - 8)),
-                            cv2.FONT_HERSHEY_SIMPLEX, 0.5, (255, 165, 0), 2)
+                cv2.rectangle(annotated_cv, (x, y), (x + w, y + h), (217, 155, 28), 2)
+                cv2.putText(
+                    annotated_cv, shape_name, (x, max(20, y - 8)),
+                    cv2.FONT_HERSHEY_SIMPLEX, 0.5, (217, 155, 28), 2,
+                )
                 detected_objects.append({
                     "label": shape_name,
                     "confidence": round(80.0 + len(approx), 1),
-                    "bbox": [int(x), int(y), int(w), int(h)]
+                    "bbox": [int(x), int(y), int(w), int(h)],
                 })
     except Exception:
         pass
 
-    # If no specific object was found, classify general scene
     if not detected_objects:
         detected_objects.append({
             "label": "General Scene / Texture",
             "confidence": 85.0,
-            "bbox": [0, 0, width, height]
+            "bbox": [0, 0, width, height],
         })
 
-    # Encode annotated image as Base64 JPEG for browser preview
     _, buffer = cv2.imencode(".jpg", annotated_cv)
     annotated_b64 = base64.b64encode(buffer).decode("utf-8")
-
-    # Generate Google Lens query URLs
-    lens_search_url = "https://lens.google.com/search?p="
-    google_search_query = f"https://www.google.com/search?q={re.sub(r'[^a-zA-Z0-9 ]', '', ocr_text[:60]).replace(' ', '+')}" if ocr_text.strip() else "https://lens.google.com/"
 
     return {
         "dimensions": {"width": width, "height": height},
@@ -174,59 +224,285 @@ def analyze_image_cv(cv_image, pil_image):
             "brightness": round(brightness, 1),
             "brightness_status": brightness_status,
             "contrast": round(contrast, 1),
-            "quality_score": min(100, max(20, int((laplacian_var / 150.0) * 50 + (contrast / 80.0) * 50)))
+            "quality_score": min(100, max(20, int((laplacian_var / 150.0) * 50 + (contrast / 80.0) * 50))),
         },
         "dominant_colors": dominant_colors,
         "ocr": {
             "text": ocr_text.strip(),
             "word_count": ocr_words_count,
-            "confidence": ocr_confidence
+            "confidence": ocr_confidence,
         },
         "objects": detected_objects,
         "annotated_image": f"data:image/jpeg;base64,{annotated_b64}",
-        "search_links": {
-            "google_lens": lens_search_url,
-            "google_query": google_search_query,
-            "bing_visual": "https://www.bing.com/visualsearch"
-        }
     }
 
 
 @app.route("/")
 def index():
     user = session.get("user", None)
-    return render_template("index.html", user=user, title="VISUAL SEARCH - Terminal Interface")
+    return render_template("index.html", user=user, title="VisualSearch — Vector Similarity Engine")
+
+
+@app.route("/api/catalog", methods=["GET"])
+def api_catalog():
+    return jsonify({"status": "success", **search_engine.get_catalog_metadata()})
+
+
+@app.route("/api/search", methods=["POST"])
+def api_search():
+    """Runs real ResNet-50 visual embedding similarity search with optional ROI crop."""
+    try:
+        roi = None
+        category = "All"
+        sort_by = "cosine"
+        top_k = 24
+
+        if request.content_type and "multipart/form-data" in request.content_type:
+            category = request.form.get("category", "All")
+            sort_by = request.form.get("sort_by", "cosine")
+            top_k = int(request.form.get("top_k", 24))
+            roi_raw = request.form.get("roi")
+            if roi_raw:
+                roi = json.loads(roi_raw)
+
+            if "file" not in request.files or not request.files["file"].filename:
+                return jsonify({"status": "error", "message": "No image file provided"}), 400
+
+            file = request.files["file"]
+            pil_image = Image.open(file.stream).convert("RGB")
+            pil_image.thumbnail((1200, 1200), Image.LANCZOS)
+
+            suggested_roi = roi or search_engine.detect_auto_roi(pil_image)
+            res = search_engine.search_by_image(
+                pil_image, roi=suggested_roi, category=category, sort_by=sort_by, top_k=top_k
+            )
+            res["suggested_roi"] = suggested_roi
+            res["preview_image"] = _encode_pil_to_data_url(pil_image)
+            res["query_meta"] = {
+                "brand": "UPLOADED PROBE",
+                "title": os.path.splitext(file.filename)[0][:48] or "Uploaded Image",
+                "dimensions": {"width": pil_image.width, "height": pil_image.height},
+            }
+            return jsonify({"status": "success", **res})
+
+        data = request.get_json(silent=True) or {}
+        roi = data.get("roi")
+        category = data.get("category", "All")
+        sort_by = data.get("sort_by", "cosine")
+        top_k = int(data.get("top_k", 24))
+
+        if data.get("probe_id"):
+            res = search_engine.search_by_probe_id(
+                data["probe_id"], roi=roi, category=category, sort_by=sort_by, top_k=top_k
+            )
+            return jsonify({"status": "success", **res})
+
+        if data.get("image_base64"):
+            pil_image = _decode_base64_image(data["image_base64"])
+            suggested_roi = roi or search_engine.detect_auto_roi(pil_image)
+            res = search_engine.search_by_image(
+                pil_image, roi=suggested_roi, category=category, sort_by=sort_by, top_k=top_k
+            )
+            res["suggested_roi"] = suggested_roi
+            res["query_meta"] = {
+                "brand": data.get("brand", "CUSTOM PROBE"),
+                "title": data.get("title", "Active Query Region"),
+                "dimensions": {"width": pil_image.width, "height": pil_image.height},
+            }
+            return jsonify({"status": "success", **res})
+
+        if data.get("image_url"):
+            pil_image = _fetch_remote_image(data["image_url"])
+            suggested_roi = roi or search_engine.detect_auto_roi(pil_image)
+            res = search_engine.search_by_image(
+                pil_image, roi=suggested_roi, category=category, sort_by=sort_by, top_k=top_k
+            )
+            res["suggested_roi"] = suggested_roi
+            res["preview_image"] = _encode_pil_to_data_url(pil_image)
+            res["query_meta"] = {
+                "brand": "REMOTE URL PROBE",
+                "title": data["image_url"].split("/")[-1].split("?")[0][:44] or "Fetched Image",
+                "dimensions": {"width": pil_image.width, "height": pil_image.height},
+            }
+            return jsonify({"status": "success", **res})
+
+        return jsonify({"status": "error", "message": "Provide probe_id, file, image_base64, or image_url"}), 400
+
+    except ValueError as ve:
+        return jsonify({"status": "error", "message": str(ve)}), 400
+    except Exception as e:
+        return jsonify({"status": "error", "message": str(e)}), 500
+
+
+@app.route("/api/lens_search", methods=["POST"])
+def api_lens_search():
+    """Google Lens-style search: identifies the uploaded/cropped image and fetches live Amazon, Flipkart & Google results."""
+    try:
+        roi = None
+        custom_query = ""
+        pil_image = None
+        preview_image = None
+        query_meta = None
+        fallback_title = ""
+
+        if request.content_type and "multipart/form-data" in request.content_type:
+            custom_query = (request.form.get("custom_query") or "").strip()
+            roi_raw = request.form.get("roi")
+            if roi_raw:
+                roi = json.loads(roi_raw)
+            if "file" not in request.files or not request.files["file"].filename:
+                return jsonify({"status": "error", "message": "No image file provided"}), 400
+            file = request.files["file"]
+            pil_image = Image.open(file.stream).convert("RGB")
+            pil_image.thumbnail((1200, 1200), Image.LANCZOS)
+            roi = roi or search_engine.detect_auto_roi(pil_image)
+            preview_image = _encode_pil_to_data_url(pil_image)
+            query_meta = {
+                "brand": "UPLOADED PHOTO",
+                "title": os.path.splitext(file.filename)[0][:48] or "Uploaded Image",
+            }
+        else:
+            data = request.get_json(silent=True) or {}
+            roi = data.get("roi")
+            custom_query = (data.get("custom_query") or "").strip()
+
+            if data.get("probe_id"):
+                item = search_engine.item_by_id.get(data["probe_id"])
+                if not item:
+                    return jsonify({"status": "error", "message": "Unknown probe_id"}), 404
+                pil_image = Image.open(item["filepath"]).convert("RGB")
+                fallback_title = f"{item['title']} {item['category']}"
+                query_meta = {"brand": item["brand"], "title": item["title"]}
+            elif data.get("image_base64"):
+                pil_image = _decode_base64_image(data["image_base64"])
+                roi = roi or search_engine.detect_auto_roi(pil_image)
+                query_meta = {
+                    "brand": data.get("brand", "UPLOADED PHOTO"),
+                    "title": data.get("title", "Active Query Region"),
+                }
+            elif data.get("image_url"):
+                pil_image = _fetch_remote_image(data["image_url"])
+                roi = roi or search_engine.detect_auto_roi(pil_image)
+                preview_image = _encode_pil_to_data_url(pil_image)
+                query_meta = {
+                    "brand": "REMOTE URL PHOTO",
+                    "title": data["image_url"].split("/")[-1].split("?")[0][:44] or "Fetched Image",
+                }
+            elif custom_query:
+                # Pure query refinement search without re-uploading image
+                shopping = search_shopping_portals(custom_query)
+                return jsonify({"status": "success", "shopping": shopping})
+            else:
+                return jsonify({"status": "error", "message": "Provide an image, probe_id, or custom_query"}), 400
+
+        # Run visual embedding + AI object recognition on active ROI
+        cropped = search_engine.crop_roi(pil_image, roi) if roi else pil_image
+        vec_res = search_engine.search_by_image(pil_image, roi=roi, category="All", sort_by="cosine", top_k=24)
+        predictions = vec_res.get("predictions", [])
+
+        # Quick OCR on ROI to pick up any visible brand names / labels
+        ocr_text = ""
+        if not custom_query:
+            try:
+                small_ocr = cropped.copy()
+                small_ocr.thumbnail((640, 640), Image.LANCZOS)
+                ocr_text = pytesseract.image_to_string(small_ocr).strip()
+            except Exception:
+                ocr_text = ""
+
+        # Build smart shopping query (use custom_query if user edited it)
+        if custom_query:
+            smart = {
+                "query": custom_query,
+                "detected_color": "",
+                "detected_object": predictions[0]["label"] if predictions else custom_query,
+                "ocr_keywords": [],
+            }
+        else:
+            smart = build_smart_query(cropped, predictions, ocr_text=ocr_text, fallback_title=fallback_title)
+
+        shopping = search_shopping_portals(smart["query"])
+
+        return jsonify({
+            "status": "success",
+            "suggested_roi": roi,
+            "preview_image": preview_image,
+            "query_meta": query_meta,
+            "detection": smart,
+            "predictions": predictions,
+            "shopping": shopping,
+            "vector_results": vec_res["results"],
+            "vector_count": vec_res["vector_count"],
+            "model": vec_res["model"],
+            "latency_ms": shopping["latency_ms"],
+        })
+
+    except ValueError as ve:
+        return jsonify({"status": "error", "message": str(ve)}), 400
+    except Exception as e:
+        return jsonify({"status": "error", "message": str(e)}), 500
+
+
+@app.route("/api/catalog/add", methods=["POST"])
+def api_catalog_add():
+    """Indexes a newly uploaded or base64 image into the live in-memory vector store."""
+    try:
+        if request.content_type and "multipart/form-data" in request.content_type:
+            if "file" not in request.files:
+                return jsonify({"status": "error", "message": "No file uploaded"}), 400
+            pil_image = Image.open(request.files["file"].stream).convert("RGB")
+            brand = request.form.get("brand", "CUSTOM UPLOAD")
+            title = request.form.get("title", "Indexed Item")
+            category = request.form.get("category", "Objects")
+            price = request.form.get("price", 0)
+        else:
+            data = request.get_json(silent=True) or {}
+            if not data.get("image_base64"):
+                return jsonify({"status": "error", "message": "image_base64 required"}), 400
+            pil_image = _decode_base64_image(data["image_base64"])
+            brand = data.get("brand", "CUSTOM UPLOAD")
+            title = data.get("title", "Indexed Item")
+            category = data.get("category", "Objects")
+            price = data.get("price", 0)
+
+        new_item = search_engine.add_catalog_item(pil_image, brand, title, category, price)
+        return jsonify({
+            "status": "success",
+            "item": new_item,
+            "vector_count": len(search_engine.items),
+        })
+    except Exception as e:
+        return jsonify({"status": "error", "message": str(e)}), 500
 
 
 @app.route("/api/analyze", methods=["POST"])
 def api_analyze():
+    """Runs OpenCV visual quality, dominant color palette, and Tesseract OCR diagnostics."""
     try:
         data = request.get_json(silent=True)
         cv_image = None
         pil_image = None
 
-        if data and "image" in data:
-            # Base64 string from client webcam or canvas
-            image_data = data["image"]
-            if "," in image_data:
-                image_data = image_data.split(",")[1]
-            image_bytes = base64.b64decode(image_data)
-            pil_image = Image.open(io.BytesIO(image_bytes)).convert("RGB")
+        if data and data.get("probe_id"):
+            item = search_engine.item_by_id.get(data["probe_id"])
+            if not item:
+                return jsonify({"status": "error", "message": "Unknown probe_id"}), 404
+            pil_image = Image.open(item["filepath"]).convert("RGB")
+            if data.get("roi"):
+                pil_image = search_engine.crop_roi(pil_image, data["roi"])
             cv_image = cv2.cvtColor(np.array(pil_image), cv2.COLOR_RGB2BGR)
 
-            # Save timestamped capture
-            filename = f"capture_{int(time.time())}.jpg"
-            filepath = os.path.join(CAPTURES_FOLDER, filename)
-            pil_image.save(filepath)
+        elif data and "image" in data:
+            pil_image = _decode_base64_image(data["image"])
+            if data.get("roi"):
+                pil_image = search_engine.crop_roi(pil_image, data["roi"])
+            cv_image = cv2.cvtColor(np.array(pil_image), cv2.COLOR_RGB2BGR)
 
         elif "file" in request.files:
             file = request.files["file"]
             if file.filename == "":
                 return jsonify({"status": "error", "message": "No file selected"}), 400
-            filename = f"upload_{int(time.time())}_{file.filename}"
-            filepath = os.path.join(UPLOAD_FOLDER, filename)
-            file.save(filepath)
-            pil_image = Image.open(filepath).convert("RGB")
+            pil_image = Image.open(file.stream).convert("RGB")
             cv_image = cv2.cvtColor(np.array(pil_image), cv2.COLOR_RGB2BGR)
 
         else:
@@ -236,7 +512,7 @@ def api_analyze():
         return jsonify({
             "status": "success",
             "timestamp": time.strftime("%H:%M:%S"),
-            "data": result
+            "data": result,
         })
 
     except Exception as e:
@@ -256,9 +532,11 @@ def system_info():
         "python_version": platform.python_version(),
         "opencv_version": cv2.__version__,
         "tesseract_version": tess_ver,
+        "embedding_model": search_engine.model_name,
+        "embedding_dim": search_engine.embedding_dim,
+        "vector_count": len(search_engine.items),
         "os": platform.system() + " " + platform.release(),
         "architecture": platform.machine(),
-        "tesseract_path": tesseract_bin or "Not Found"
     })
 
 

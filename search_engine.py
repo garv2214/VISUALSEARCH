@@ -1,11 +1,9 @@
-"""VisualSearch Vector Embedding Engine.
+"""VisualSearch Lightweight Neural Embedding Engine (OpenCV DNN MobileNetV2 ONNX).
 
-Computes real L2-normalized multi-view hybrid embeddings using pretrained ResNet-50:
-  - 2048-dim visual feature vector (global avgpool)
-  - 1000-dim semantic Hellinger probability vector (ImageNet-1K softmax^0.5)
-Fusing visual + semantic features ensures watches match watches, sneakers match sneakers,
-keyboards match keyboards, and jackets match jackets — while also returning real top-3
-AI object predictions for any uploaded photo.
+Uses a 13MB MobileNetV2 ONNX neural network via cv2.dnn (zero PyTorch overhead, <130MB RAM
+total — ideal for Render free-tier Docker) fused with multi-scale spatial HSV color descriptors:
+  - 1000-dim ImageNet semantic Hellinger vector (softmax^0.5) + top-3 AI object labels
+  - 320-dim spatial HSV color & layout descriptor
 """
 
 import os
@@ -17,26 +15,27 @@ from PIL import Image
 
 from catalog_data import ensure_catalog_images, CATALOG_DIR, CATEGORIES
 
+MODELS_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "models")
+ONNX_PATH = os.path.join(MODELS_DIR, "mobilenetv2.onnx")
+LABELS_PATH = os.path.join(MODELS_DIR, "imagenet_classes.txt")
+
 
 class VisualSearchEngine:
-    """In-memory vector index with fused ResNet-50 visual+semantic embeddings and multi-view ROI."""
+    """In-memory vector index with MobileNetV2 ONNX semantic + HSV visual embeddings."""
 
-    VISUAL_WEIGHT = 0.68
-    SEMANTIC_WEIGHT = 0.32
+    SEMANTIC_WEIGHT = 0.62
+    VISUAL_WEIGHT = 0.38
 
     def __init__(self):
         self._lock = threading.RLock()
-        self.model = None
-        self.fc_layer = None
-        self.preprocess = None
+        self.net = None
         self.imagenet_labels = []
         self.device = "cpu"
-        self.model_name = "OpenCV-HSV-HOG"
+        self.model_name = "OpenCV-HSV"
         self.embedding_dim = 320
 
         self.items = []
         self.item_by_id = {}
-        # Multi-view index: full-image vectors AND default-ROI vectors
         self.vectors_full = np.zeros((0, 1), dtype=np.float32)
         self.vectors_roi = np.zeros((0, 1), dtype=np.float32)
 
@@ -44,86 +43,70 @@ class VisualSearchEngine:
         self._load_or_build_index()
 
     def _init_model(self):
-        """Loads pretrained ResNet-50 (both 2048-dim features & 1000-class semantic head)."""
+        """Loads MobileNetV2 ONNX via OpenCV DNN (~13MB, zero PyTorch required)."""
         try:
-            import torch
-            import torch.nn.functional as F
-            from torchvision.models import resnet50, ResNet50_Weights
-
-            weights = ResNet50_Weights.DEFAULT
-            full_model = resnet50(weights=weights)
-            full_model.eval()
-
-            self.fc_layer = full_model.fc
-            full_model.fc = torch.nn.Identity()
-            self.imagenet_labels = list(weights.meta.get("categories", []))
-
-            self.device = "cpu"
-            self.model = full_model.to(self.device)
-            self.fc_layer = self.fc_layer.to(self.device)
-            self.preprocess = weights.transforms()
-            self.model_name = "ResNet-50"
-            self.embedding_dim = 3048  # 2048 visual + 1000 semantic
-            self._torch = torch
-            self._F = F
+            if os.path.exists(ONNX_PATH) and os.path.exists(LABELS_PATH):
+                self.net = cv2.dnn.readNetFromONNX(ONNX_PATH)
+                with open(LABELS_PATH, "r", encoding="utf-8") as f:
+                    self.imagenet_labels = [line.strip() for line in f if line.strip()]
+                self.model_name = "MobileNetV2-ONNX"
+                self.embedding_dim = 1320  # 1000 semantic + 320 spatial HSV
+                return
         except Exception as e:
-            print(f"[VisualSearchEngine] Falling back to OpenCV descriptor ({e})")
-            self.model = None
-            self.fc_layer = None
-            self.preprocess = None
-            self.model_name = "OpenCV-HSV-HOG"
-            self.embedding_dim = 320
+            print(f"[VisualSearchEngine] Falling back to OpenCV HSV descriptor ({e})")
+
+        self.net = None
+        self.model_name = "OpenCV-HSV"
+        self.embedding_dim = 320
 
     def extract_embedding_and_predictions(self, pil_image: Image.Image) -> tuple:
         """Returns (unit_embedding_vector, top_predictions_list)."""
         rgb = pil_image.convert("RGB")
+        vis_np = self._extract_hsv_descriptor(rgb)
+        vis_np = vis_np / (np.linalg.norm(vis_np) + 1e-12)
 
-        if self.model is not None and self.preprocess is not None:
-            torch = self._torch
-            F = self._F
-            tensor = self.preprocess(rgb).unsqueeze(0).to(self.device)
-            with torch.no_grad():
-                vis_feat = self.model(tensor)  # (1, 2048)
-                logits = self.fc_layer(vis_feat)  # (1, 1000)
-                probs = F.softmax(logits, dim=1)
+        if self.net is not None:
+            img_224 = np.array(rgb.resize((224, 224), Image.BILINEAR), dtype=np.float32) / 255.0
+            mean = np.array([0.485, 0.456, 0.406], dtype=np.float32)
+            std = np.array([0.229, 0.224, 0.225], dtype=np.float32)
+            norm_img = (img_224 - mean) / std
+            blob = norm_img.transpose(2, 0, 1)[np.newaxis, :, :, :]
 
-                # Top-3 semantic object predictions
-                top_probs, top_idxs = torch.topk(probs, k=3, dim=1)
-                predictions = []
-                for p, idx in zip(top_probs[0].tolist(), top_idxs[0].tolist()):
-                    label = self.imagenet_labels[idx] if idx < len(self.imagenet_labels) else f"class_{idx}"
-                    predictions.append({
-                        "label": label.replace("_", " ").title(),
-                        "confidence": round(p * 100.0, 1),
-                    })
+            with self._lock:
+                self.net.setInput(blob)
+                logits = self.net.forward()[0].astype(np.float32)
 
-                # L2-normalize visual features and Hellinger-transform semantic probs
-                vis_np = vis_feat.squeeze(0).cpu().numpy().astype(np.float32)
-                vis_np = vis_np / (np.linalg.norm(vis_np) + 1e-12)
+            exp = np.exp(logits - np.max(logits))
+            probs = exp / (np.sum(exp) + 1e-12)
 
-                sem_np = np.sqrt(np.maximum(0.0, probs.squeeze(0).cpu().numpy().astype(np.float32)))
-                sem_np = sem_np / (np.linalg.norm(sem_np) + 1e-12)
+            top_idxs = np.argsort(probs)[::-1][:3]
+            predictions = []
+            for idx in top_idxs:
+                label = self.imagenet_labels[int(idx)] if int(idx) < len(self.imagenet_labels) else f"class_{idx}"
+                predictions.append({
+                    "label": label.replace("_", " ").title(),
+                    "confidence": round(float(probs[idx]) * 100.0, 1),
+                })
 
-                fused = np.concatenate([
-                    vis_np * np.sqrt(self.VISUAL_WEIGHT),
-                    sem_np * np.sqrt(self.SEMANTIC_WEIGHT),
-                ]).astype(np.float32)
-                fused = fused / (np.linalg.norm(fused) + 1e-12)
-                return fused, predictions
+            sem_np = np.sqrt(np.maximum(0.0, probs))
+            sem_np = sem_np / (np.linalg.norm(sem_np) + 1e-12)
 
-        feat = self._extract_opencv_descriptor(rgb)
-        norm = float(np.linalg.norm(feat))
-        if norm > 1e-12:
-            feat = feat / norm
-        return feat.astype(np.float32), []
+            fused = np.concatenate([
+                sem_np * np.sqrt(self.SEMANTIC_WEIGHT),
+                vis_np * np.sqrt(self.VISUAL_WEIGHT),
+            ]).astype(np.float32)
+            fused = fused / (np.linalg.norm(fused) + 1e-12)
+            return fused, predictions
+
+        return vis_np.astype(np.float32), []
 
     def extract_embedding(self, pil_image: Image.Image) -> np.ndarray:
         vec, _ = self.extract_embedding_and_predictions(pil_image)
         return vec
 
     @staticmethod
-    def _extract_opencv_descriptor(pil_image: Image.Image) -> np.ndarray:
-        """Lightweight multi-scale color descriptor fallback."""
+    def _extract_hsv_descriptor(pil_image: Image.Image) -> np.ndarray:
+        """Multi-scale spatial HSV color & layout descriptor (320 dims)."""
         img = np.array(pil_image.resize((128, 128), Image.BILINEAR))
         hsv = cv2.cvtColor(img, cv2.COLOR_RGB2HSV)
         hists = []
@@ -151,7 +134,6 @@ class VisualSearchEngine:
         w = max(0.05, min(1.0 - x, float(roi.get("w", roi.get("width", 1.0)))))
         h = max(0.05, min(1.0 - y, float(roi.get("h", roi.get("height", 1.0)))))
 
-        # If ROI covers almost the entire frame, avoid unnecessary resampling
         if x <= 0.02 and y <= 0.02 and w >= 0.96 and h >= 0.96:
             return pil_image
 
@@ -183,7 +165,6 @@ class VisualSearchEngine:
         for c in contours:
             bx, by, bw, bh = cv2.boundingRect(c)
             area_ratio = (bw * bh) / img_area
-            # Only trust large, prominent foreground regions (25% - 92% of image)
             if 0.25 <= area_ratio <= 0.92:
                 cx = (bx + bw / 2.0) / w
                 cy = (by + bh / 2.0) / h
@@ -195,7 +176,6 @@ class VisualSearchEngine:
 
         if best_box is not None:
             bx, by, bw, bh = best_box
-            # Add gentle 4% padding around detected object
             pad_x = int(w * 0.04)
             pad_y = int(h * 0.04)
             x0 = max(0, bx - pad_x)
@@ -209,12 +189,11 @@ class VisualSearchEngine:
                 "h": round((y1 - y0) / h, 3),
             }
 
-        # Safe default capturing the whole central subject cleanly
         return {"x": 0.08, "y": 0.08, "w": 0.84, "h": 0.84}
 
     def _cache_path(self) -> str:
         safe_model = self.model_name.lower().replace("-", "_")
-        return os.path.join(CATALOG_DIR, f"index_cache_v2_{safe_model}.npz")
+        return os.path.join(CATALOG_DIR, f"index_cache_{safe_model}.npz")
 
     def _load_or_build_index(self):
         """Loads cached multi-view catalog embeddings if matching, otherwise computes & caches them."""
@@ -264,7 +243,6 @@ class VisualSearchEngine:
                 pass
 
     def get_catalog_metadata(self) -> dict:
-        """Returns catalog items, sample probes, categories, and index stats."""
         with self._lock:
             public_items = [self._serialize_item(it) for it in self.items]
             sample_probes = [self._serialize_item(it) for it in self.items if it.get("is_sample_probe")]
@@ -302,7 +280,6 @@ class VisualSearchEngine:
         sort_by: str = "cosine",
         top_k: int = 24,
     ) -> dict:
-        """Computes fused visual+semantic embedding for (optionally cropped) image & ranks matches."""
         t0 = time.perf_counter()
         cropped = self.crop_roi(pil_image, roi) if roi else pil_image
         query_vec, predictions = self.extract_embedding_and_predictions(cropped)
@@ -318,7 +295,6 @@ class VisualSearchEngine:
                     "results": [],
                 }
 
-            # Multi-view cosine similarity: best match across full-image and object-ROI views
             cos_full = np.dot(self.vectors_full, query_vec)
             cos_roi = np.dot(self.vectors_roi, query_vec)
             cos_scores = np.maximum(cos_full, cos_roi)
@@ -331,8 +307,7 @@ class VisualSearchEngine:
                     continue
                 cos_val = float(cos_scores[idx])
                 l2_val = float(l2_dists[idx])
-                # Calibrated perceptual match percentage (smoothly maps ResNet-50 cosine range)
-                match_pct = round(max(0.0, min(99.9, (cos_val ** 0.72) * 100.0)), 1)
+                match_pct = round(max(0.0, min(99.9, (cos_val ** 0.75) * 100.0)), 1)
                 entry = self._serialize_item(item)
                 entry.update({
                     "cosine_similarity": round(cos_val, 4),
@@ -373,7 +348,6 @@ class VisualSearchEngine:
         sort_by: str = "cosine",
         top_k: int = 24,
     ) -> dict:
-        """Runs similarity search using an existing catalog item (with optional ROI crop)."""
         with self._lock:
             item = self.item_by_id.get(probe_id)
         if not item:
@@ -385,7 +359,6 @@ class VisualSearchEngine:
         return res
 
     def add_catalog_item(self, pil_image: Image.Image, brand: str, title: str, category: str, price: int) -> dict:
-        """Saves a new image to static/catalog/ and appends its multi-view embedding to the live index."""
         item_id = f"custom-{int(time.time() * 1000)}"
         filename = f"{item_id}.jpg"
         filepath = os.path.join(CATALOG_DIR, filename)

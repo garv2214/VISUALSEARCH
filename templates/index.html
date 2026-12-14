@@ -1,67 +1,128 @@
 {% extends "base.html" %}
 
 {% block content %}
-<!-- Hero Header & Sample Probes Row -->
-<section class="workspace-header">
+<!-- Universal Capture Hero & Compatibility Bar (Desktop + Mobile) -->
+<section class="workspace-header sl-reveal" style="--stagger-delay: 40ms">
   <div class="hero-copy">
-    <p class="hero-eyebrow" id="heroEyebrow">CLEAN STUDIO EDITION // RESNET-50 VECTOR WORKSPACE</p>
-    <h1 class="hero-title" id="heroTitle">Search by Visual Embeddings</h1>
+    <p class="hero-eyebrow" id="heroEyebrow"><span class="eyebrow-visual">VISUAL</span><span class="eyebrow-lens">LENS</span></p>
+    <h1 class="hero-title" id="heroTitle">Search by sight, not keywords.</h1>
+    <p class="hero-sub">Upload, snap, or paste an image — tap detected regions or draw a box to find objects, text, QR codes, products, and web matches.</p>
   </div>
 
+  <!-- Universal Quick-Capture Actions (Desktop & Mobile Ready) -->
+  <div class="capture-hub">
+    <input type="file" id="fileInput" accept="image/*" hidden>
+    <input type="file" id="mobileCameraInput" accept="image/*" capture="environment" hidden>
+
+    <button type="button" class="primary-cta capture-btn" id="heroUploadBtn" data-click-sound="primary">
+      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+        <polyline points="17 8 12 3 7 8"/>
+        <line x1="12" y1="3" x2="12" y2="15"/>
+      </svg>
+      <span>Upload Photo</span>
+    </button>
+
+    <button type="button" class="capture-secondary-btn" id="cameraCaptureBtn" data-click-sound="soft" title="Take a photo with phone camera or webcam">
+      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/>
+        <circle cx="12" cy="13" r="4"/>
+      </svg>
+      <span>Camera</span>
+    </button>
+
+    <button type="button" class="capture-secondary-btn" id="pasteClipboardBtn" data-click-sound="soft" title="Paste image from clipboard (Ctrl/Cmd + V)">
+      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <rect x="9" y="9" width="13" height="13" rx="2" ry="2"/>
+        <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>
+      </svg>
+      <span>Paste</span>
+    </button>
+  </div>
+</section>
+
+<!-- Recent Scans + Quick Example Probes Strip -->
+<section class="probes-strip sl-reveal" style="--stagger-delay: 80ms">
+  <div class="sample-probes-wrap" id="historyWrap" hidden>
+    <span class="probes-label">YOUR SCANS:</span>
+    <div class="sample-probes" id="recentScansList" role="list"></div>
+  </div>
   <div class="sample-probes-wrap">
-    <span class="probes-label">SAMPLE PROBES:</span>
+    <span class="probes-label">TRY EXAMPLES:</span>
     <div class="sample-probes" id="sampleProbes" role="list">
       <!-- Populated dynamically from /api/catalog -->
     </div>
   </div>
 </section>
 
-<!-- Main Split-Pane Visual Search Workspace -->
+<!-- Main Split-Pane Google-Lens Visual Intelligence Workspace -->
 <section class="workspace-grid">
-  <!-- LEFT PANE: Active Query Region & Interactive ROI Cropper -->
-  <aside class="query-panel">
-    <div class="panel-card">
+  <!-- LEFT PANE: Interactive Multi-Part Lens Canvas -->
+  <aside class="query-panel sl-reveal" style="--stagger-delay: 110ms">
+    <div class="panel-card panel-card--hud">
+      <span class="hud-corner hud-corner--tl" aria-hidden="true"></span>
+      <span class="hud-corner hud-corner--tr" aria-hidden="true"></span>
+      <span class="hud-corner hud-corner--bl" aria-hidden="true"></span>
+      <span class="hud-corner hud-corner--br" aria-hidden="true"></span>
+
       <div class="panel-head">
         <div class="panel-head-left">
           <span class="roi-indicator" aria-hidden="true"></span>
-          <span class="panel-head-label" id="roiHeaderLabel">ACTIVE QUERY REGION</span>
+          <span class="panel-head-label" id="roiHeaderLabel">INTERACTIVE LENS CANVAS</span>
         </div>
-        <button type="button" class="text-action-btn" id="resetRoiBtn" data-click-sound="soft">
-          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M3 12a9 9 0 1 0 3-6.7L3 8"/>
-            <path d="M3 3v5h5"/>
-          </svg>
-          <span>Reset ROI</span>
-        </button>
+        <div class="panel-head-actions">
+          <button type="button" class="text-action-btn" id="fullImageBtn" data-click-sound="soft" title="Analyze the entire image">
+            <span>Whole Image</span>
+          </button>
+          <button type="button" class="text-action-btn" id="resetRoiBtn" data-click-sound="soft" title="Reset crop to auto-detected subject">
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M3 12a9 9 0 1 0 3-6.7L3 8"/>
+              <path d="M3 3v5h5"/>
+            </svg>
+            <span>Reset</span>
+          </button>
+        </div>
       </div>
 
-      <!-- Interactive Image + ROI Bounding Box Stage -->
-      <div class="roi-stage" id="roiStage">
+      <!-- Interactive Image + Clickable Google-Lens Parts + Draw/Resize ROI Stage -->
+      <div class="roi-stage" id="roiStage" title="Drag corners to resize, drag outside to draw a new region, or tap any glowing Lens dot">
         <img id="queryImage" class="query-img" src="" alt="Active visual search query">
         <div class="roi-dimmer" id="roiDimmer" aria-hidden="true"></div>
 
+        <!-- Google-Lens Clickable Detected-Part Hotspots -->
+        <div class="lens-hotspots-layer" id="lensHotspotsLayer" aria-label="Detected image parts"></div>
+
         <!-- Draggable & Resizable ROI Bounding Box -->
         <div class="roi-box" id="roiBox" role="region" aria-label="Region of Interest Crop Box">
-          <div class="roi-badge" id="roiBadge">Object Crop · 72% × 56%</div>
-          <span class="roi-handle handle-nw" data-handle="nw"></span>
-          <span class="roi-handle handle-ne" data-handle="ne"></span>
-          <span class="roi-handle handle-sw" data-handle="sw"></span>
-          <span class="roi-handle handle-se" data-handle="se"></span>
+          <div class="roi-badge" id="roiBadge">Part Focus · 72% × 56%</div>
+          <span class="roi-handle handle-nw" data-handle="nw" aria-label="Resize top left"></span>
+          <span class="roi-handle handle-ne" data-handle="ne" aria-label="Resize top right"></span>
+          <span class="roi-handle handle-sw" data-handle="sw" aria-label="Resize bottom left"></span>
+          <span class="roi-handle handle-se" data-handle="se" aria-label="Resize bottom right"></span>
         </div>
 
         <!-- Dropzone Overlay on Drag -->
         <div class="drop-overlay" id="dropOverlay">
-          <div class="drop-overlay-inner">Drop image to run VisualSearch</div>
+          <div class="drop-overlay-inner">Drop any image to inspect with SearchLens</div>
         </div>
 
-        <!-- Loading Shimmer Overlay -->
+        <!-- Optical Scan Beam Loading Overlay -->
         <div class="stage-loader" id="stageLoader" hidden>
+          <span class="stage-scan-beam" aria-hidden="true"></span>
           <span class="loader-spinner"></span>
-          <span>Encoding vectors…</span>
+          <span id="stageLoaderText">Scanning visual features &amp; possibilities…</span>
         </div>
       </div>
 
-      <!-- Active Probe Metadata & Re-Index CTA -->
+      <p class="canvas-hint">Tap any glowing dot to inspect that part, drag corners to crop, or draw a box anywhere on the image.</p>
+
+      <!-- Detected Image Parts Strip (One-Tap Mobile & Desktop Part Selector) -->
+      <div class="detected-parts-bar" id="detectedPartsBar" hidden>
+        <span class="parts-bar-label">DETECTED PARTS:</span>
+        <div class="parts-pills" id="detectedPartsPills"></div>
+      </div>
+
+      <!-- Active Subject Metadata & Analyze Selected Part CTA -->
       <div class="query-meta-row">
         <div class="query-meta-text">
           <span class="query-brand" id="queryBrand">KINETIC LABS</span>
@@ -72,119 +133,79 @@
             <path d="M4 8V5a1 1 0 0 1 1-1h3M16 4h3a1 1 0 0 1 1 1v3M20 16v3a1 1 0 0 1-1 1h-3M8 20H5a1 1 0 0 1-1-1v-3"/>
             <circle cx="12" cy="12" r="2.2"/>
           </svg>
-          <span>Re-Index Crop</span>
+          <span>Inspect Crop</span>
         </button>
       </div>
 
-      <!-- AI Semantic Predictions & Custom Upload Actions -->
-      <div class="ai-tags-row" id="aiTagsRow" hidden>
-        <div class="ai-tags-list" id="aiTagsList"></div>
-        <div class="ai-tags-actions">
-          <a id="webSearchLink" class="ai-action-link" href="https://www.google.com" target="_blank" rel="noopener" data-click-sound="soft">Web Search ↗</a>
-          <button type="button" class="ai-action-btn" id="addToCatalogBtn" hidden data-click-sound="primary">+ Save to Index</button>
-        </div>
-      </div>
-
-      <!-- Upload & Paste Image URL Controls -->
+      <!-- Quick Input Controls: Upload + URL Fetch -->
       <div class="input-controls">
-        <input type="file" id="fileInput" accept="image/*" hidden>
         <button type="button" class="upload-btn" id="uploadBtn" data-click-sound="soft">
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
             <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
             <polyline points="17 8 12 3 7 8"/>
             <line x1="12" y1="3" x2="12" y2="15"/>
           </svg>
-          <span>Upload Image</span>
+          <span>New Image</span>
         </button>
 
         <form class="url-fetch-form" id="urlFetchForm">
-          <input type="url" id="imageUrlInput" class="url-input" placeholder="Paste Image URL..." autocomplete="off">
+          <input type="url" id="imageUrlInput" class="url-input" placeholder="Paste any Image URL..." autocomplete="off">
           <button type="submit" class="fetch-btn" id="fetchUrlBtn" data-click-sound="soft">Fetch</button>
         </form>
       </div>
 
-      <!-- Collapsible CV & OCR Quality Inspector Drawer -->
-      <div class="inspector-drawer">
-        <button type="button" class="inspector-toggle" id="inspectorToggleBtn" aria-expanded="false" data-click-sound="soft">
-          <span class="inspector-toggle-left">
-            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <circle cx="12" cy="12" r="3"/>
-              <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.604.852.997 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>
-            </svg>
-            <span>CV &amp; OCR Diagnostics</span>
-          </span>
-          <span class="inspector-chevron" aria-hidden="true">▾</span>
-        </button>
-
-        <div class="inspector-body" id="inspectorBody" hidden>
-          <div class="inspector-actions">
-            <button type="button" class="mini-btn" id="runCvInspectBtn" data-click-sound="primary">Analyze Active ROI</button>
-            <span class="inspector-meta" id="inspectorStatus">Click to run OpenCV + Tesseract OCR</span>
-          </div>
-          <div class="inspector-metrics" id="inspectorMetrics" hidden>
-            <div class="metric-row">
-              <div class="metric-chip">
-                <span class="metric-k">SHARPNESS</span>
-                <span class="metric-v" id="cvSharpness">--</span>
-              </div>
-              <div class="metric-chip">
-                <span class="metric-k">BRIGHTNESS</span>
-                <span class="metric-v" id="cvBrightness">--</span>
-              </div>
-              <div class="metric-chip">
-                <span class="metric-k">QUALITY</span>
-                <span class="metric-v" id="cvQuality">--</span>
-              </div>
-            </div>
-            <div class="inspector-section">
-              <span class="inspector-sub">DOMINANT PALETTE</span>
-              <div class="palette-row" id="cvPalette"></div>
-            </div>
-            <div class="inspector-section">
-              <span class="inspector-sub">EXTRACTED OCR TEXT</span>
-              <div class="ocr-box" id="cvOcrText">No text detected.</div>
-            </div>
-          </div>
-        </div>
+      <!-- Quick Save Uploaded Image to Local Vector Index -->
+      <div class="save-index-bar" id="saveIndexBar" hidden>
+        <span class="save-index-note">Want future scans to match this photo?</span>
+        <button type="button" class="ai-action-btn" id="addToCatalogBtn" data-click-sound="primary">+ Save to Vector Index</button>
       </div>
     </div>
   </aside>
 
-  <!-- RIGHT PANE: Google Lens Shopping Bar, Source Filters & Live Results Grid -->
-  <section class="results-panel">
-    <!-- Detected Visual Query Bar & Direct Portal Launchers (Amazon / Flipkart / Google) -->
-    <div class="lens-bar">
+  <!-- RIGHT PANE: Universal Multi-Possibility Discovery Engine -->
+  <section class="results-panel sl-reveal" style="--stagger-delay: 180ms">
+    <!-- Smart Identification Summary & Clickable AI Possibilities -->
+    <div class="intel-summary-card" id="intelSummaryCard">
+      <div class="intel-summary-top">
+        <div class="intel-domain-wrap">
+          <span class="domain-pill" id="domainPill">UNIVERSAL VISUAL LENS</span>
+          <span class="color-dot-pill" id="detectedColorPill" hidden></span>
+        </div>
+        <span class="results-count-label" id="resultsCountLabel">Ready to inspect</span>
+      </div>
+
+      <!-- Editable Visual Discovery Query Bar -->
       <form class="lens-query-form" id="lensQueryForm">
         <span class="lens-query-icon" aria-hidden="true">
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
             <circle cx="11" cy="11" r="7"/>
             <path d="m21 21-4.3-4.3"/>
           </svg>
         </span>
-        <input type="text" id="lensQueryInput" class="lens-query-input" placeholder="Detected product query (editable)..." autocomplete="off">
-        <button type="submit" class="lens-search-btn" id="lensSearchBtn" data-click-sound="primary">Search</button>
+        <input type="text" id="lensQueryInput" class="lens-query-input" placeholder="Detected subject or custom refinement..." autocomplete="off">
+        <button type="submit" class="lens-search-btn" id="lensSearchBtn" data-click-sound="primary">Explore</button>
       </form>
 
-      <div class="portal-launchers">
-        <a id="portalAmazon" class="portal-btn portal-amazon" href="https://www.amazon.in" target="_blank" rel="noopener" data-click-sound="tap">Amazon ↗</a>
-        <a id="portalFlipkart" class="portal-btn portal-flipkart" href="https://www.flipkart.com" target="_blank" rel="noopener" data-click-sound="tap">Flipkart ↗</a>
-        <a id="portalGoogleShop" class="portal-btn portal-google" href="https://www.google.com/search?tbm=shop" target="_blank" rel="noopener" data-click-sound="tap">Google Shopping ↗</a>
-        <a id="portalGoogleLens" class="portal-btn portal-lens" href="https://lens.google.com/" target="_blank" rel="noopener" data-click-sound="tap">Google Lens ↗</a>
+      <!-- Clickable Ranked AI Possibilities (Explore ANY possibility in 1 tap!) -->
+      <div class="possibilities-bar" id="possibilitiesBar" hidden>
+        <span class="possibilities-label">ALL AI POSSIBILITIES:</span>
+        <div class="possibilities-list" id="possibilitiesList"></div>
       </div>
+
+      <!-- Instant Actionable Callouts (QR Codes, Extracted Text, Quick Portals) -->
+      <div class="instant-actions-row" id="instantActionsRow" hidden></div>
     </div>
 
+    <!-- 6-Tab Universal Discovery Switcher -->
     <div class="results-toolbar">
-      <div class="category-pills" id="categoryPills" role="tablist" aria-label="Filter by marketplace source">
-        <!-- Populated dynamically: All Shopping | Amazon | Flipkart | Google | Vector Index -->
-      </div>
-
-      <div class="sort-wrap">
-        <span class="results-count-label" id="resultsCountLabel">Live Lens Results</span>
+      <div class="category-pills" id="discoveryTabs" role="tablist" aria-label="Universal Discovery Categories">
+        <!-- Populated dynamically: All Possibilities | About & Knowledge | Web & Visual | Text & Translate | Shopping | Visual DNA -->
       </div>
     </div>
 
-    <div class="results-grid" id="resultsGrid" aria-live="polite">
-      <!-- Populated dynamically from /api/lens_search -->
+    <!-- Dynamic Discovery Results Stage -->
+    <div class="discovery-stage" id="discoveryStage" aria-live="polite">
+      <!-- Populated dynamically based on active discovery tab -->
     </div>
   </section>
 </section>

@@ -8,7 +8,7 @@ import shutil
 import platform
 import subprocess
 import numpy as np
-from PIL import Image
+from PIL import Image, ImageOps
 import pytesseract
 import cv2
 from sklearn.cluster import KMeans
@@ -16,6 +16,13 @@ from flask import Flask, render_template, request, jsonify, session
 
 from search_engine import VisualSearchEngine
 from shopping_search import build_smart_query, search_shopping_portals
+from visual_intelligence import (
+    classify_subject_domain,
+    extract_text_entities,
+    extract_exif_metadata,
+    build_universal_query,
+    run_universal_discovery,
+)
 
 app = Flask(__name__)
 app.secret_key = os.environ.get("FLASK_SECRET_KEY", "visualsearch-engine-secret-key-2026")
@@ -48,11 +55,64 @@ face_cascade = cv2.CascadeClassifier(face_cascade_path) if os.path.exists(face_c
 search_engine = VisualSearchEngine()
 
 
+def _open_oriented_image(stream_or_path) -> tuple:
+    """Opens an image, preserves EXIF metadata, and auto-rotates mobile portrait photos."""
+    raw_img = Image.open(stream_or_path)
+    exif_meta = extract_exif_metadata(raw_img)
+    oriented = ImageOps.exif_transpose(raw_img).convert("RGB")
+    exif_meta["width"] = oriented.width
+    exif_meta["height"] = oriented.height
+    return oriented, exif_meta
+
+
 def _decode_base64_image(data_str: str) -> Image.Image:
     if "," in data_str:
         data_str = data_str.split(",", 1)[1]
     raw = base64.b64decode(data_str)
-    return Image.open(io.BytesIO(raw)).convert("RGB")
+    img = Image.open(io.BytesIO(raw))
+    return ImageOps.exif_transpose(img).convert("RGB")
+
+
+def _extract_quick_visual_dna(cropped_pil: Image.Image, exif_meta: dict = None, face_count: int = 0) -> dict:
+    """Fast visual DNA metrics (sharpness, brightness, 5-color K-Means palette, dimensions, EXIF)."""
+    cv_img = cv2.cvtColor(np.array(cropped_pil.convert("RGB")), cv2.COLOR_RGB2BGR)
+    gray = cv2.cvtColor(cv_img, cv2.COLOR_BGR2GRAY)
+    lap_var = float(cv2.Laplacian(gray, cv2.CV_64F).var())
+    blur_status = "Sharp" if lap_var > 100 else ("Moderate" if lap_var > 40 else "Soft")
+    brightness = float(np.mean(gray))
+    contrast = float(np.std(gray))
+    brightness_status = "Bright" if brightness > 180 else ("Dark" if brightness < 60 else "Balanced")
+
+    quality_score = min(100, int(min(lap_var / 2.2, 50) + (30 if 55 <= brightness <= 200 else 15) + min(contrast / 2.5, 20)))
+
+    palette = []
+    try:
+        small = cv2.resize(cv_img, (72, 72))
+        rgb = cv2.cvtColor(small, cv2.COLOR_BGR2RGB).reshape(-1, 3)
+        kmeans = KMeans(n_clusters=5, n_init=3, random_state=42)
+        kmeans.fit(rgb)
+        counts = np.bincount(kmeans.labels_)
+        total = max(1, len(rgb))
+        order = np.argsort(counts)[::-1]
+        for idx in order:
+            c = kmeans.cluster_centers_[idx]
+            r, g, b = int(c[0]), int(c[1]), int(c[2])
+            palette.append({
+                "hex": f"#{r:02x}{g:02x}{b:02x}",
+                "percentage": round((counts[idx] / total) * 100.0, 1),
+            })
+    except Exception:
+        pass
+
+    return {
+        "sharpness": {"status": blur_status, "score": round(lap_var, 1)},
+        "brightness": {"status": brightness_status, "value": round(brightness, 1)},
+        "contrast": round(contrast, 1),
+        "quality_score": quality_score,
+        "face_count": face_count,
+        "palette": palette,
+        "exif": exif_meta or extract_exif_metadata(cropped_pil),
+    }
 
 
 def _encode_pil_to_data_url(pil_image: Image.Image, quality: int = 88) -> str:
@@ -240,7 +300,7 @@ def analyze_image_cv(cv_image, pil_image):
 @app.route("/")
 def index():
     user = session.get("user", None)
-    return render_template("index.html", user=user, title="VisualSearch — Vector Similarity Engine")
+    return render_template("index.html", user=user, title="SearchLens — Visual Search & Vector Discovery Engine")
 
 
 @app.route("/api/catalog", methods=["GET"])
@@ -335,15 +395,19 @@ def api_search():
 
 
 @app.route("/api/lens_search", methods=["POST"])
+@app.route("/api/universal_lens", methods=["POST"])
 def api_lens_search():
-    """Google Lens-style search: identifies the uploaded/cropped image and fetches live Amazon, Flipkart & Google results."""
+    """Universal Google-Lens-style visual intelligence for ANY image and its selectable parts."""
     try:
+        t_start = time.perf_counter()
         roi = None
         custom_query = ""
         pil_image = None
+        exif_meta = None
         preview_image = None
         query_meta = None
         fallback_title = ""
+        detect_parts_flag = True
 
         if request.content_type and "multipart/form-data" in request.content_type:
             custom_query = (request.form.get("custom_query") or "").strip()
@@ -353,88 +417,154 @@ def api_lens_search():
             if "file" not in request.files or not request.files["file"].filename:
                 return jsonify({"status": "error", "message": "No image file provided"}), 400
             file = request.files["file"]
-            pil_image = Image.open(file.stream).convert("RGB")
-            pil_image.thumbnail((1200, 1200), Image.LANCZOS)
-            roi = roi or search_engine.detect_auto_roi(pil_image)
+            pil_image, exif_meta = _open_oriented_image(file.stream)
+            pil_image.thumbnail((1400, 1400), Image.LANCZOS)
             preview_image = _encode_pil_to_data_url(pil_image)
             query_meta = {
                 "brand": "UPLOADED PHOTO",
-                "title": os.path.splitext(file.filename)[0][:48] or "Uploaded Image",
+                "title": os.path.splitext(file.filename)[0][:52] or "Uploaded Image",
             }
         else:
             data = request.get_json(silent=True) or {}
             roi = data.get("roi")
             custom_query = (data.get("custom_query") or "").strip()
+            detect_parts_flag = bool(data.get("detect_parts", True))
 
             if data.get("probe_id"):
                 item = search_engine.item_by_id.get(data["probe_id"])
                 if not item:
                     return jsonify({"status": "error", "message": "Unknown probe_id"}), 404
-                pil_image = Image.open(item["filepath"]).convert("RGB")
+                pil_image, exif_meta = _open_oriented_image(item["filepath"])
                 fallback_title = f"{item['title']} {item['category']}"
                 query_meta = {"brand": item["brand"], "title": item["title"]}
             elif data.get("image_base64"):
                 pil_image = _decode_base64_image(data["image_base64"])
-                roi = roi or search_engine.detect_auto_roi(pil_image)
+                exif_meta = extract_exif_metadata(pil_image)
                 query_meta = {
                     "brand": data.get("brand", "UPLOADED PHOTO"),
                     "title": data.get("title", "Active Query Region"),
                 }
             elif data.get("image_url"):
                 pil_image = _fetch_remote_image(data["image_url"])
-                roi = roi or search_engine.detect_auto_roi(pil_image)
+                exif_meta = extract_exif_metadata(pil_image)
                 preview_image = _encode_pil_to_data_url(pil_image)
                 query_meta = {
                     "brand": "REMOTE URL PHOTO",
-                    "title": data["image_url"].split("/")[-1].split("?")[0][:44] or "Fetched Image",
+                    "title": data["image_url"].split("/")[-1].split("?")[0][:48] or "Fetched Image",
                 }
             elif custom_query:
-                # Pure query refinement search without re-uploading image
-                shopping = search_shopping_portals(custom_query)
-                return jsonify({"status": "success", "shopping": shopping})
+                # Pure possibility/query exploration without re-uploading image
+                discovery = run_universal_discovery(
+                    knowledge_query=custom_query,
+                    shopping_query=custom_query,
+                    domain_slug=data.get("domain_slug", "general"),
+                )
+                return jsonify({
+                    "status": "success",
+                    "knowledge": discovery["knowledge"],
+                    "web_results": discovery["web_results"],
+                    "shopping": discovery["shopping"],
+                    "portal_links": discovery["portal_links"],
+                    "latency_ms": discovery["latency_ms"],
+                })
             else:
                 return jsonify({"status": "error", "message": "Provide an image, probe_id, or custom_query"}), 400
 
-        # Run visual embedding + AI object recognition on active ROI
+        # 1. Detect clickable Google-Lens parts, QR codes & faces on the full image
+        parts_info = (
+            search_engine.detect_image_parts(pil_image, face_cascade=face_cascade, max_parts=5)
+            if detect_parts_flag
+            else {"parts": [], "qr_codes": search_engine.detect_qr_codes(pil_image), "face_count": 0, "primary_roi": None}
+        )
+        if not roi:
+            roi = parts_info.get("primary_roi") or search_engine.detect_auto_roi(pil_image)
+
+        # 2. Run neural embedding + top-6 semantic possibilities on active ROI
         cropped = search_engine.crop_roi(pil_image, roi) if roi else pil_image
         vec_res = search_engine.search_by_image(pil_image, roi=roi, category="All", sort_by="cosine", top_k=24)
         predictions = vec_res.get("predictions", [])
 
-        # Quick OCR on ROI to pick up any visible brand names / labels
+        # 3. Run OCR + QR extraction on the active ROI
         ocr_text = ""
-        if not custom_query:
-            try:
-                small_ocr = cropped.copy()
-                small_ocr.thumbnail((640, 640), Image.LANCZOS)
-                ocr_text = pytesseract.image_to_string(small_ocr).strip()
-            except Exception:
-                ocr_text = ""
+        try:
+            small_ocr = cropped.copy()
+            small_ocr.thumbnail((900, 900), Image.LANCZOS)
+            ocr_text = pytesseract.image_to_string(small_ocr).strip()
+        except Exception:
+            ocr_text = ""
 
-        # Build smart shopping query (use custom_query if user edited it)
+        text_intel = extract_text_entities(ocr_text)
+        roi_qr_codes = search_engine.detect_qr_codes(cropped)
+        qr_codes = roi_qr_codes or parts_info.get("qr_codes", [])
+        text_intel["qr_codes"] = qr_codes
+
+        # 4. Classify subject domain (Animal, Nature, Landmark, Food, Document, QR, Tech, Fashion, etc.)
+        domain = classify_subject_domain(
+            predictions=predictions,
+            ocr_text=ocr_text,
+            face_count=parts_info.get("face_count", 0),
+            qr_codes=qr_codes,
+        )
+
+        # 5. Build universal knowledge + shopping queries
         if custom_query:
-            smart = {
+            detection = {
                 "query": custom_query,
+                "knowledge_query": custom_query,
+                "shopping_query": custom_query,
                 "detected_color": "",
                 "detected_object": predictions[0]["label"] if predictions else custom_query,
-                "ocr_keywords": [],
+                "ocr_keywords": text_intel.get("keywords", []),
             }
         else:
-            smart = build_smart_query(cropped, predictions, ocr_text=ocr_text, fallback_title=fallback_title)
+            uq = build_universal_query(
+                cropped, predictions, text_intel=text_intel, domain=domain, fallback_title=fallback_title
+            )
+            detection = {
+                "query": uq["knowledge_query"],
+                "knowledge_query": uq["knowledge_query"],
+                "shopping_query": uq["shopping_query"],
+                "detected_color": uq["detected_color"],
+                "detected_object": uq["detected_object"],
+                "ocr_keywords": uq["ocr_keywords"],
+            }
 
-        shopping = search_shopping_portals(smart["query"])
+        # 6. Run live multi-source universal discovery in parallel (Wikipedia + Web + Shopping)
+        secondary_queries = [p["label"] for p in predictions[1:3] if p.get("label")]
+        discovery = run_universal_discovery(
+            knowledge_query=detection["knowledge_query"],
+            shopping_query=detection["shopping_query"],
+            domain_slug=domain["slug"],
+            secondary_queries=secondary_queries,
+            text_intel=text_intel,
+        )
+
+        # 7. Compute Visual DNA (5-color palette, optical sharpness/brightness, EXIF)
+        visual_dna = _extract_quick_visual_dna(
+            cropped, exif_meta=exif_meta, face_count=parts_info.get("face_count", 0)
+        )
+
+        total_ms = round((time.perf_counter() - t_start) * 1000, 1)
 
         return jsonify({
             "status": "success",
             "suggested_roi": roi,
             "preview_image": preview_image,
             "query_meta": query_meta,
-            "detection": smart,
+            "domain": domain,
+            "detection": detection,
             "predictions": predictions,
-            "shopping": shopping,
+            "parts": parts_info.get("parts", []),
+            "knowledge": discovery["knowledge"],
+            "web_results": discovery["web_results"],
+            "shopping": discovery["shopping"],
+            "portal_links": discovery["portal_links"],
+            "text_intel": text_intel,
+            "visual_dna": visual_dna,
             "vector_results": vec_res["results"],
             "vector_count": vec_res["vector_count"],
             "model": vec_res["model"],
-            "latency_ms": shopping["latency_ms"],
+            "latency_ms": total_ms,
         })
 
     except ValueError as ve:

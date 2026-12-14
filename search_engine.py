@@ -59,32 +59,48 @@ class VisualSearchEngine:
         self.model_name = "OpenCV-HSV"
         self.embedding_dim = 320
 
-    def extract_embedding_and_predictions(self, pil_image: Image.Image) -> tuple:
-        """Returns (unit_embedding_vector, top_predictions_list)."""
+    def _forward_mobilenet(self, rgb: Image.Image) -> np.ndarray:
+        """Runs a single forward pass of MobileNetV2-ONNX and returns float32 logits."""
+        img_224 = np.array(rgb.resize((224, 224), Image.BILINEAR), dtype=np.float32) / 255.0
+        mean = np.array([0.485, 0.456, 0.406], dtype=np.float32)
+        std = np.array([0.229, 0.224, 0.225], dtype=np.float32)
+        norm_img = (img_224 - mean) / std
+        blob = norm_img.transpose(2, 0, 1)[np.newaxis, :, :, :]
+        with self._lock:
+            self.net.setInput(blob)
+            return self.net.forward()[0].astype(np.float32)
+
+    def extract_embedding_and_predictions(self, pil_image: Image.Image, top_n: int = 6, use_tta: bool = True) -> tuple:
+        """Returns (unit_embedding_vector, top_predictions_list) with optional multi-crop TTA."""
         rgb = pil_image.convert("RGB")
         vis_np = self._extract_hsv_descriptor(rgb)
         vis_np = vis_np / (np.linalg.norm(vis_np) + 1e-12)
 
         if self.net is not None:
-            img_224 = np.array(rgb.resize((224, 224), Image.BILINEAR), dtype=np.float32) / 255.0
-            mean = np.array([0.485, 0.456, 0.406], dtype=np.float32)
-            std = np.array([0.229, 0.224, 0.225], dtype=np.float32)
-            norm_img = (img_224 - mean) / std
-            blob = norm_img.transpose(2, 0, 1)[np.newaxis, :, :, :]
-
-            with self._lock:
-                self.net.setInput(blob)
-                logits = self.net.forward()[0].astype(np.float32)
+            logits = self._forward_mobilenet(rgb)
+            if use_tta and rgb.width >= 96 and rgb.height >= 96:
+                # Focus-weighted center crop ensemble improves accuracy on cluttered scenes
+                cw, ch = int(rgb.width * 0.78), int(rgb.height * 0.78)
+                cx0, cy0 = (rgb.width - cw) // 2, (rgb.height - ch) // 2
+                center_crop = rgb.crop((cx0, cy0, cx0 + cw, cy0 + ch))
+                center_logits = self._forward_mobilenet(center_crop)
+                logits = 0.62 * logits + 0.38 * center_logits
 
             exp = np.exp(logits - np.max(logits))
             probs = exp / (np.sum(exp) + 1e-12)
 
-            top_idxs = np.argsort(probs)[::-1][:3]
+            top_idxs = np.argsort(probs)[::-1][:top_n]
             predictions = []
+            seen_names = set()
             for idx in top_idxs:
-                label = self.imagenet_labels[int(idx)] if int(idx) < len(self.imagenet_labels) else f"class_{idx}"
+                raw_label = self.imagenet_labels[int(idx)] if int(idx) < len(self.imagenet_labels) else f"class_{idx}"
+                clean = raw_label.split(",")[0].replace("_", " ").strip().title()
+                if not clean or clean.lower() in seen_names:
+                    continue
+                seen_names.add(clean.lower())
                 predictions.append({
-                    "label": label.replace("_", " ").title(),
+                    "label": clean,
+                    "raw_label": raw_label,
                     "confidence": round(float(probs[idx]) * 100.0, 1),
                 })
 
@@ -101,8 +117,228 @@ class VisualSearchEngine:
         return vis_np.astype(np.float32), []
 
     def extract_embedding(self, pil_image: Image.Image) -> np.ndarray:
-        vec, _ = self.extract_embedding_and_predictions(pil_image)
+        vec, _ = self.extract_embedding_and_predictions(pil_image, top_n=3, use_tta=False)
         return vec
+
+    @staticmethod
+    def _box_iou(a: dict, b: dict) -> float:
+        ax1, ay1, ax2, ay2 = a["x"], a["y"], a["x"] + a["w"], a["y"] + a["h"]
+        bx1, by1, bx2, by2 = b["x"], b["y"], b["x"] + b["w"], b["y"] + b["h"]
+        ix1, iy1 = max(ax1, bx1), max(ay1, by1)
+        ix2, iy2 = min(ax2, bx2), min(ay2, by2)
+        inter = max(0.0, ix2 - ix1) * max(0.0, iy2 - iy1)
+        if inter <= 0:
+            return 0.0
+        area_a = max(1e-6, a["w"] * a["h"])
+        area_b = max(1e-6, b["w"] * b["h"])
+        return inter / (area_a + area_b - inter)
+
+    @staticmethod
+    def detect_qr_codes(pil_image: Image.Image) -> list:
+        """Detects and decodes any QR codes inside the image along with normalized bounding boxes."""
+        qr_results = []
+        try:
+            rgb = np.array(pil_image.convert("RGB"))
+            h, w = rgb.shape[:2]
+            bgr = cv2.cvtColor(rgb, cv2.COLOR_RGB2BGR)
+            detector = cv2.QRCodeDetector()
+            ok, decoded_info, points, _ = detector.detectAndDecodeMulti(bgr)
+            if ok and decoded_info:
+                for idx, payload in enumerate(decoded_info):
+                    if not payload:
+                        continue
+                    roi = {"x": 0.2, "y": 0.2, "w": 0.6, "h": 0.6}
+                    if points is not None and idx < len(points):
+                        pts = points[idx]
+                        xs = pts[:, 0] / max(1, w)
+                        ys = pts[:, 1] / max(1, h)
+                        x0, y0 = float(max(0.0, min(xs))), float(max(0.0, min(ys)))
+                        x1, y1 = float(min(1.0, max(xs))), float(min(1.0, max(ys)))
+                        roi = {
+                            "x": round(x0, 3),
+                            "y": round(y0, 3),
+                            "w": round(max(0.08, x1 - x0), 3),
+                            "h": round(max(0.08, y1 - y0), 3),
+                        }
+                    qr_results.append({
+                        "data": payload.strip(),
+                        "is_url": payload.strip().lower().startswith(("http://", "https://")),
+                        "roi": roi,
+                    })
+            else:
+                payload, pts, _ = detector.detectAndDecode(bgr)
+                if payload:
+                    roi = {"x": 0.2, "y": 0.2, "w": 0.6, "h": 0.6}
+                    if pts is not None and len(pts) > 0:
+                        p = pts[0]
+                        xs = p[:, 0] / max(1, w)
+                        ys = p[:, 1] / max(1, h)
+                        x0, y0 = float(max(0.0, min(xs))), float(max(0.0, min(ys)))
+                        x1, y1 = float(min(1.0, max(xs))), float(min(1.0, max(ys)))
+                        roi = {
+                            "x": round(x0, 3),
+                            "y": round(y0, 3),
+                            "w": round(max(0.08, x1 - x0), 3),
+                            "h": round(max(0.08, y1 - y0), 3),
+                        }
+                    qr_results.append({
+                        "data": payload.strip(),
+                        "is_url": payload.strip().lower().startswith(("http://", "https://")),
+                        "roi": roi,
+                    })
+        except Exception:
+            pass
+        return qr_results
+
+    def detect_image_parts(self, pil_image: Image.Image, face_cascade=None, max_parts: int = 5) -> dict:
+        """Google-Lens-style multi-part detector: locates distinct objects, faces, and QR codes."""
+        rgb = np.array(pil_image.convert("RGB"))
+        h, w = rgb.shape[:2]
+        img_area = float(max(1, w * h))
+
+        candidates = []
+
+        # 1. QR Codes (highest priority interactive hotspot)
+        qr_codes = self.detect_qr_codes(pil_image)
+        for idx, qr in enumerate(qr_codes[:2]):
+            r = qr["roi"]
+            candidates.append({
+                "id": f"part-qr-{idx}",
+                "kind": "qr",
+                "label": "QR Code",
+                "detail": qr["data"][:60],
+                "confidence": 99.0,
+                "roi": r,
+                "score": 10.0,
+            })
+
+        # 2. Faces / People
+        faces_found = 0
+        if face_cascade is not None and w >= 60 and h >= 60:
+            try:
+                gray = cv2.cvtColor(rgb, cv2.COLOR_RGB2GRAY)
+                faces = face_cascade.detectMultiScale(
+                    gray, scaleFactor=1.12, minNeighbors=5, minSize=(32, 32)
+                )
+                faces_found = len(faces)
+                for idx, (fx, fy, fw, fh) in enumerate(faces[:2]):
+                    pad_x, pad_y = fw * 0.25, fh * 0.3
+                    x0 = max(0.0, (fx - pad_x) / w)
+                    y0 = max(0.0, (fy - pad_y) / h)
+                    x1 = min(1.0, (fx + fw + pad_x) / w)
+                    y1 = min(1.0, (fy + fh + pad_y) / h)
+                    candidates.append({
+                        "id": f"part-face-{idx}",
+                        "kind": "person",
+                        "label": "Person / Portrait",
+                        "detail": "Detected face region",
+                        "confidence": 92.0,
+                        "roi": {
+                            "x": round(x0, 3),
+                            "y": round(y0, 3),
+                            "w": round(max(0.14, x1 - x0), 3),
+                            "h": round(max(0.14, y1 - y0), 3),
+                        },
+                        "score": 5.0,
+                    })
+            except Exception:
+                pass
+
+        # 3. Salient Visual Object Regions (multi-threshold edge + contrast contours)
+        raw_boxes = []
+        if w >= 40 and h >= 40:
+            gray = cv2.cvtColor(rgb, cv2.COLOR_RGB2GRAY)
+            # Combine edge map & local contrast saliency
+            blurred = cv2.GaussianBlur(gray, (5, 5), 0)
+            edges = cv2.Canny(blurred, 30, 110)
+            lab = cv2.cvtColor(rgb, cv2.COLOR_RGB2LAB)
+            l_ch, a_ch, b_ch = cv2.split(lab)
+            sal = (
+                np.abs(l_ch.astype(np.float32) - float(np.mean(l_ch)))
+                + np.abs(a_ch.astype(np.float32) - float(np.mean(a_ch))) * 1.4
+                + np.abs(b_ch.astype(np.float32) - float(np.mean(b_ch))) * 1.4
+            )
+            sal_norm = cv2.normalize(sal, None, 0, 255, cv2.NORM_MINMAX).astype(np.uint8)
+            _, sal_mask = cv2.threshold(sal_norm, 0, 255, cv2.THRESH_BINARY + cv2.THRESH_OTSU)
+
+            k_edge = cv2.getStructuringElement(cv2.MORPH_RECT, (max(7, w // 45), max(7, h // 45)))
+            closed_edges = cv2.morphologyEx(edges, cv2.MORPH_CLOSE, k_edge)
+            dilated_edges = cv2.dilate(closed_edges, k_edge, iterations=1)
+
+            for mask in (dilated_edges, sal_mask):
+                contours, _ = cv2.findContours(mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+                for c in contours:
+                    bx, by, bw, bh = cv2.boundingRect(c)
+                    area_ratio = (bw * bh) / img_area
+                    if 0.045 <= area_ratio <= 0.88:
+                        roi = {
+                            "x": round(max(0.0, (bx - w * 0.02) / w), 3),
+                            "y": round(max(0.0, (by - h * 0.02) / h), 3),
+                            "w": round(min(1.0, (bw + w * 0.04) / w), 3),
+                            "h": round(min(1.0, (bh + h * 0.04) / h), 3),
+                        }
+                        # Clamp inside [0, 1]
+                        roi["w"] = round(min(1.0 - roi["x"], max(0.14, roi["w"])), 3)
+                        roi["h"] = round(min(1.0 - roi["y"], max(0.14, roi["h"])), 3)
+                        cx = roi["x"] + roi["w"] / 2.0
+                        cy = roi["y"] + roi["h"] / 2.0
+                        center_pref = 1.0 - (abs(cx - 0.5) + abs(cy - 0.5)) * 0.35
+                        raw_boxes.append((area_ratio * center_pref, roi))
+
+        # Always include the auto-detected primary subject ROI as an anchor
+        primary_roi = self.detect_auto_roi(pil_image)
+        raw_boxes.append((0.95, primary_roi))
+        raw_boxes.sort(key=lambda t: t[0], reverse=True)
+
+        # Deduplicate overlapping boxes via IoU NMS
+        selected_rois = []
+        for score, r in raw_boxes:
+            if any(self._box_iou(r, prev["roi"]) > 0.42 for prev in candidates):
+                continue
+            if any(self._box_iou(r, prev_r) > 0.42 for prev_r in selected_rois):
+                continue
+            selected_rois.append(r)
+            if len(selected_rois) + len(candidates) >= max_parts:
+                break
+
+        # Classify each salient visual part with MobileNetV2-ONNX
+        for idx, r in enumerate(selected_rois):
+            crop = self.crop_roi(pil_image, r)
+            _, preds = self.extract_embedding_and_predictions(crop, top_n=2, use_tta=False)
+            top_label = preds[0]["label"] if preds else f"Visual Region {idx + 1}"
+            top_conf = preds[0]["confidence"] if preds else 60.0
+            candidates.append({
+                "id": f"part-obj-{idx}",
+                "kind": "primary" if idx == 0 else "object",
+                "label": top_label,
+                "detail": f"{top_conf:.0f}% match",
+                "confidence": top_conf,
+                "roi": r,
+                "score": 2.0 if idx == 0 else 1.0,
+            })
+
+        # Compute center dot coordinates (cx, cy) in [0, 1] for Google-Lens clickable pulsing dots
+        parts = []
+        for idx, p in enumerate(candidates[:max_parts]):
+            r = p["roi"]
+            parts.append({
+                "id": p["id"],
+                "index": idx + 1,
+                "kind": p["kind"],
+                "label": p["label"],
+                "detail": p["detail"],
+                "confidence": p["confidence"],
+                "roi": r,
+                "cx": round(r["x"] + r["w"] / 2.0, 4),
+                "cy": round(r["y"] + r["h"] / 2.0, 4),
+            })
+
+        return {
+            "parts": parts,
+            "qr_codes": qr_codes,
+            "face_count": faces_found,
+            "primary_roi": parts[0]["roi"] if parts else primary_roi,
+        }
 
     @staticmethod
     def _extract_hsv_descriptor(pil_image: Image.Image) -> np.ndarray:
